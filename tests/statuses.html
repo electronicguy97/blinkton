@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blinkton (statuses only, for orca.test.mjs)</title>
+<link rel="stylesheet" href="../panel/art/style.css">
+<link rel="stylesheet" href="../panel/panel.css">
+</head>
+<body>
+<main></main>
+<script type="module">
+import { startApp } from '../panel/app.mjs';
+import { orcaSource } from '../panel/sources/orca.mjs';
+startApp(document.querySelector('main'), orcaSource(window.orca), window.orca.storage);
+</script>
+</body>
+</html>

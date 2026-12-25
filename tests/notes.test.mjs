@@ -1,0 +1,198 @@
+import { check } from './browser.mjs';
+import { createVillage } from '../panel/village.mjs';
+import { plan } from '../panel/art/town.mjs';
+import { openStore } from '../panel/store.mjs';
+
+const MIN = 60000;
+const event = (state, since, more = {}) => ({ home: 'a', key: 'k', state, since, at: since + 500, ...more });
+const works = (notes) => notes.reduce((sum, note) => sum + (note.count ?? 1), 0);
+const count = (village) => works(village.data.residents[0].notes);
+
+export default (test, openPage) => {
+  test('끝난 일은 한 번만 센다: 같은 알림이 되풀이돼도 늘지 않는다', () => {
+    const village = createVillage();
+    village.agent(event('work', MIN));
+    village.agent(event('done', 2 * MIN, { outcome: 'done' }));
+    village.agent(event('done', 2 * MIN, { outcome: 'done' }));
+    village.agent(event('done', 2 * MIN, { at: 9 * MIN }));
+    village.roster('a', [event('done', 2 * MIN)]);
+    check(count(village) === 1, `쪽지가 ${count(village)}장입니다`);
+    village.agent(event('work', 10 * MIN));
+    village.agent(event('done', 11 * MIN, { outcome: 'done' }));
+    check(count(village) === 2, '다음 일의 쪽지가 생기지 않습니다');
+  });
+
+  test('같은 봇이 한 시간 안에 끝낸 일은 한 장에 묶고, 실패나 결과를 모르는 일은 따로 남긴다', () => {
+    const village = createVillage();
+    const work = (minute, outcome) => {
+      village.agent(event('work', minute * MIN));
+      village.agent(event('done', (minute + 1) * MIN, { outcome }));
+    };
+    const say = () => village.notes('r1').map(({ outcome, count = 1 }) => `${outcome} ${count}`).join();
+    for (let i = 0; i < 30; i += 1) work(i * 10, 'done');
+    check(say() === Array(5).fill('done 6').join(), `다섯 시간 동안 끝낸 일 서른 개가 ${say()}`);
+    const [{ from, at }] = village.notes('r1');
+    check(from === MIN + 500 && at === 51 * MIN + 500, '처음과 마지막 시각이 틀립니다');
+    work(300, 'failed');
+    work(310, 'done');
+    work(320);
+    check(say().endsWith('done 6,failed 1,done 1,null 1'), `실패나 결과를 모르는 일이 ${say()}`);
+    village.clear('r1', village.notes('r1'));
+    check(village.data.cleared === 8 && !village.notes('r1').length, '묶은 쪽지를 한 장으로 세지 않습니다');
+  });
+
+  test('읽는 동안 같은 장에 더해진 일은 치워지지 않는다', () => {
+    const village = createVillage();
+    const work = (minute) => {
+      village.agent(event('work', minute * MIN));
+      village.agent(event('done', (minute + 1) * MIN, { outcome: 'done' }));
+    };
+    work(1);
+    work(3);
+    const read = [...village.notes('r1')];
+    work(5);
+    work(7);
+    check(read[0].count === 2, '읽고 있는 쪽지가 바뀌었습니다');
+    village.clear('r1', read);
+    const [left] = village.notes('r1');
+    check(village.notes('r1').length === 1 && left.count === 2 && left.at === 8 * MIN + 500, '읽는 동안 온 일이 사라졌거나 겹칩니다');
+    work(9);
+    check(village.notes('r1')[0].count === 3 && village.data.cleared === 1, '남은 장에 이어지지 않습니다');
+  });
+
+  test('닫혀 있는 동안 끝난 일은 한 번만 쪽지가 되고, 처음 보는 옛일은 쪽지가 되지 않는다', () => {
+    const first = createVillage();
+    first.roster('a', [event('done', MIN)]);
+    check(count(first) === 0, '깜빡동을 처음 열었는데 옛일의 쪽지가 있습니다');
+    first.agent(event('work', 5 * MIN));
+    const reopen = (village) => createVillage(JSON.parse(JSON.stringify(village.data)));
+    const second = reopen(first); // closed while it worked
+    second.roster('a', [event('done', 7 * MIN)]);
+    check(count(second) === 1 && second.notes('r1')[0].outcome === null, '일하던 중에 닫은 일의 쪽지가 없습니다');
+    const third = reopen(second); // nothing new
+    third.roster('a', [event('done', 7 * MIN)]);
+    third.agent(event('done', 7 * MIN + 300, { outcome: 'done' }));
+    check(count(third) === 1, '다시 열었더니 같은 일의 쪽지가 또 생겼습니다');
+    const fourth = reopen(third); // a whole work came and went while closed
+    fourth.roster('a', [event('done', 20 * MIN)]);
+    check(count(fourth) === 2, '닫힌 동안 시작해 끝난 일의 쪽지가 없습니다');
+  });
+
+  test('이어서 시킨 일은 쪽지가 아니고, 처음 보는 봇은 방금 끝났을 때만 쪽지가 된다', () => {
+    const village = createVillage();
+    village.agent(event('work', MIN));
+    village.agent(event('done', 2 * MIN, { outcome: 'superseded' }));
+    check(count(village) === 0, '이어서 시킨 일에 쪽지가 생겼습니다');
+    village.agent({ ...event('done', 2 * MIN), key: 'old', at: 90 * MIN });
+    check(count(village) === 0, '한참 전에 끝난 일에 쪽지가 생겼습니다');
+    village.agent({ ...event('done', 90 * MIN, { outcome: 'done' }), key: 'now' });
+    check(count(village) === 1, '방금 끝난 일의 쪽지가 없습니다');
+  });
+
+  test('작업 폴더가 없어져도 읽지 않은 쪽지는 남고, 치우면 창문이 사라진다', () => {
+    const village = createVillage();
+    village.agent(event('work', MIN));
+    village.agent(event('done', 2 * MIN, { outcome: 'failed' }));
+    village.gone('a');
+    check(village.bots().length === 1 && village.bots()[0].note === 'failed', '읽지 않은 쪽지가 사라졌습니다');
+    village.clear('r1', village.notes('r1'));
+    check(village.bots().length === 0 && village.data.cleared === 1, '치운 뒤에도 빈 창문이 남습니다');
+  });
+
+  test('저장은 차례로 하고, 읽을 수 없는 새 버전의 동네는 덮어쓰지 않는다', async () => {
+    const written = [];
+    const store = await openStore({ get: async () => null, set: async (_, value) => { await new Promise((r) => setTimeout(r, written.length ? 1 : 20)); written.push(value.cleared); } });
+    const first = store.save({ version: 1, cleared: 1 });
+    store.save({ version: 1, cleared: 2 });
+    store.save({ version: 1, cleared: 3 });
+    await first;
+    check(written.join() === '1,3', `저장 순서가 ${written}입니다`);
+    await store.save({ version: 1, cleared: 3 });
+    check(written.length === 2, '바뀐 것이 없는데 저장합니다');
+    let refused = false;
+    await openStore({ get: async () => ({ version: 2 }) }).catch(() => { refused = true; });
+    check(refused, '새 버전의 동네를 그대로 엽니다');
+  });
+
+  test('끝난 일은 쪽지 탭에 봇마다 한 장으로 모이고, 치우면 동네가 자라며, 닫았다 열어도 그대로다', async () => {
+    const page = await openPage('demo/index.html', { still: true });
+    const finish = (i, outcome) => page.evaluate(`fake.agent({ home: 'home-${i}', key: 'agent-${i}', pane: 'done-${i}', state: 'work', since: Date.now(), at: Date.now() });
+      fake.agent({ home: 'home-${i}', key: 'agent-${i}', pane: 'done-${i}', state: 'done', outcome: ${outcome}, since: Date.now(), at: Date.now() })`);
+    await finish(0, '"done"');
+    await finish(1, '"failed"');
+    await finish(3, '"stopped"');
+    check(await page.text('.count:not([hidden])') === '4', '기다리는 봇 하나와 쪽지가 있는 봇 셋을 더한 수가 아닙니다');
+    check(await page.evaluate(`document.querySelector('[data-tab="notes"]').getAttribute('aria-label')`) === '쪽지, 답을 기다리는 봇 1, 새 쪽지가 있는 봇 3', '두 수를 나누어 읽어 주지 않습니다');
+    const shapes = await page.evaluate(`[...document.querySelectorAll('.note:not([hidden]) canvas')].map((c) => c.toDataURL())`);
+    check(new Set(shapes).size === 3, '끝남, 실패, 중단의 쪽지가 같은 모양입니다');
+    await page.shot('notes-sill');
+    await page.press('[data-open="r2"]');
+    check(await page.evaluate(`document.activeElement.dataset.note`) === 'r2' && (await page.text('[data-note="r2"] .line')).startsWith('실패'), '창턱의 쪽지를 눌러도 그 봇의 쪽지로 가지 않습니다');
+    const order = () => page.evaluate(`[...document.querySelectorAll('.done')].map((n) => n.dataset.note).join()`);
+    check((await order()).split(',').at(-1) === 'r1', `실패나 중단이 먼저가 아닙니다: ${await order()}`);
+    await page.press('[data-note="r2"] .line');
+    check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-1 done-1', '그 쪽지의 대화가 열리지 않습니다');
+    await page.evaluate(`fake.agent({ home: 'home-5', key: 'late', state: 'work', since: Date.now(), at: Date.now() }); fake.agent({ home: 'home-5', key: 'late', state: 'done', since: Date.now(), at: Date.now() }); fake.agent({ home: 'home-5', key: 'other', pane: 'other', state: 'work', since: 1, at: 1 })`);
+    await page.press('[data-note="r6"] .line');
+    check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-5 null', '어느 대화인지 모르는 쪽지가 다른 대화를 엽니다');
+    await page.press('[data-note="r6"] .keep');
+    await page.shot('notes-350');
+    const cleared = `JSON.parse(localStorage.getItem('village')).cleared`;
+    await page.evaluate(`document.querySelector('[data-note="r2"] .keep').focus()`);
+    await page.press('[data-note="r2"] .keep');
+    check(!(await order()).includes('r2') && await page.evaluate(cleared) === 2, '치운 쪽지가 남거나 저장되지 않습니다');
+    check(await page.evaluate(`!!document.activeElement.closest('.done')`), '치운 뒤 초점이 다음 쪽지에 있지 않습니다');
+    await finish(0, '"done"');
+    check(/^2번 끝남\d+:\d\d~\d+:\d\d›$/.test(await page.text('[data-note="r1"] .line')), `묶은 쪽지에 ${await page.text('[data-note="r1"] .line')}`);
+    await finish(4, '"done"');
+    await page.press('.list > .wide');
+    check(await order() === 'r4' && await page.evaluate(cleared) === 4, `잘 끝난 일만 치우지 않습니다: ${await order()}`);
+    await page.press('.goal');
+    check(await page.evaluate(`document.querySelector('[data-tab="town"]').getAttribute('aria-current')`) === 'page' && await page.evaluate(`document.querySelectorAll('.lot').length`) === 1, '동네로 가지 않거나 자란 곳이 없습니다');
+    await page.press('.lot');
+    check(await page.text('.toast') === '꽃밭', '누른 곳의 이름이 나오지 않습니다');
+    await page.go('demo/index.html');
+    await page.press('[data-tab="notes"]');
+    check(await page.evaluate(cleared) === 4 && await order() === 'r4', '다시 열면 동네나 쪽지가 달라집니다');
+    return page;
+  });
+
+  test('오래 기다린 봇이 맨 위에 있고, 다음 문은 차례로 돌아 처음으로 온다', async () => {
+    const page = await openPage('demo/index.html', { still: true });
+    await page.evaluate(`fake.roster('home-2', []); for (const [i, ago] of [[1, 5], [3, 74], [5, 38]]) fake.agent({ home: 'home-' + i, key: 'agent-' + i, pane: 'wait-' + i, state: 'wait', since: Date.now() - ago * 60000, at: Date.now() })`);
+    await page.press('[data-tab="notes"]');
+    const rows = await page.evaluate(`[...document.querySelectorAll('.row.is-wait .what')].map((n) => n.textContent).join()`);
+    check(rows === '도장이1시간 14분째,훈장님38분째,별이5분째', `순서가 ${rows}`);
+    const seen = [];
+    for (let i = 0; i < 4; i += 1) {
+      await page.press('.next-door');
+      seen.push(await page.evaluate(`opened.pane + ' ' + document.querySelector('.is-now').dataset.wait`));
+    }
+    check(seen.join() === 'wait-3 r4,wait-5 r6,wait-1 r2,wait-3 r4', `다음 문이 ${seen}`);
+    await page.press('[data-wait="r6"]');
+    check(await page.evaluate('opened.pane') === 'wait-5', '누른 봇의 대화가 열리지 않습니다');
+    return page;
+  });
+
+  test('다음 자리까지 남은 쪽지는 치울 때마다 한 장씩 줄고, 다 지으면 다음 자리로 간다', () => {
+    let last = null;
+    for (let n = 0; n < 92; n += 1) {
+      const lot = plan(n).find(({ next }) => next);
+      const left = lot.need - lot.done;
+      check(left > 0 && lot.done >= 0 && (lot.id !== last?.id || left === last.left - 1) && (!last || lot.id === last.id || last.left === 1), `${n}장에서 ${lot.id}까지 ${left}장`);
+      last = { id: lot.id, left };
+    }
+    check(!plan(92).some(({ next }) => next), '다 지었는데 다음 자리가 있습니다');
+  });
+
+  for (const width of [219, 350]) for (const cleared of [0, 14, 100, 130]) {
+    test(`쪽지 ${cleared}장을 치운 동네가 폭 ${width}에서 밀리지 않고, 자란 곳만 그린다`, async () => {
+      const page = await openPage('demo/index.html', { width, height: 1200, still: true, before: `localStorage.setItem('village', JSON.stringify({ version: 1, next: 1, residents: [], seen: {}, cleared: ${cleared} }))` });
+      await page.press('[data-tab="town"]');
+      await page.noSideScroll('자란 동네');
+      check(await page.evaluate(`document.querySelectorAll('.lot').length`) === { 0: 0, 14: 3, 100: 9, 130: 9 }[cleared], '그린 자리의 수가 틀립니다');
+      await page.shot(`town-${width}-${cleared}`);
+      return page;
+    });
+  }
+};

@@ -1,0 +1,134 @@
+// Small things every page is made of.
+import { Canvas } from './art/engine.mjs';
+import { INK } from './art/notes.mjs';
+import { drawHead } from './art/windows.mjs';
+import { language, t } from './words.mjs';
+
+export const K = 2; // one cell is two pixels, in every width
+
+export function el(tag, className, text) {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+export function button(className, text, onClick) {
+  const node = el('button', className, text);
+  node.type = 'button';
+  if (onClick) node.addEventListener('click', onClick);
+  return node;
+}
+
+export function paint(px, w, h, k = K, frames = 1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = w * frames;
+  canvas.height = h;
+  canvas.style.width = `${w * frames * k}px`;
+  canvas.style.height = `${h * k}px`;
+  [].concat(px).forEach((p, i) => canvas.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(p.buffer), w, h), i * w, 0));
+  return canvas;
+}
+
+export function icon(rows) {
+  const canvas = new Canvas(rows[0].length, rows.length, 1, true);
+  rows.forEach((row, y) => [...row].forEach((q, x) => { if (INK[q]) canvas.put(x, y, INK[q][0], 0, { e: INK[q][1] }); }));
+  return paint(canvas.render(), rows[0].length, rows.length);
+}
+
+const faces = new Map(); // look to its picture: the same face is on many pages
+export function face(look, k = 2) {
+  const key = JSON.stringify(look);
+  if (!faces.has(key)) faces.set(key, drawHead(look));
+  return paint(faces.get(key), 26, 24, k);
+}
+
+export const at = (node, x, y, w, h) => {
+  Object.assign(node.style, { left: `${x * K}px`, top: `${y * K}px`, ...(w ? { width: `${w * K}px`, height: `${h * K}px` } : {}) });
+  return node;
+};
+
+export const calmly = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function title(text, small) {
+  const node = el('h2', 'title', text);
+  if (small) node.append(el('small', '', small));
+  return node;
+}
+
+// The top of a page that was opened over a tab.
+export function top(text, back) {
+  const node = el('div', 'head');
+  node.append(button('back', t.back, back), el('h1', '', text));
+  return node;
+}
+
+// Two or more choices beside each other, one of them taken: [[id, text]].
+export function choice(list, now, press) {
+  const node = el('div', 'speech');
+  node.setAttribute('role', 'group');
+  for (const [id, text] of list) {
+    const one = button('', text, () => press(id));
+    one.dataset.choice = id;
+    one.setAttribute('aria-pressed', id === now);
+    node.append(one);
+  }
+  return node;
+}
+
+// A field with a button to save it. save(text) gets it without spaces around.
+export function field(label, value, { most, placeholder = '', className = '' }, save) {
+  const form = el('form', 'rename');
+  const input = el('input');
+  Object.assign(input, { value, maxLength: most, placeholder });
+  input.setAttribute('aria-label', label);
+  const keep = button(className, t.save);
+  keep.type = 'submit';
+  form.append(input, keep);
+  form.addEventListener('submit', (event) => { event.preventDefault(); save(input.value.trim()); });
+  return form;
+}
+
+const firstStop = (node) => (node.tabIndex === -1 && node.hasAttribute('tabindex') ? node : stops(node)[0]);
+const stops = (node) => [...(node.matches('button, input, select, textarea') ? [node] : []), ...node.querySelectorAll('button, input, select, textarea')].filter((one) => !one.disabled);
+
+// Fills a place with blocks [key, from, make] and makes again only those whose from has changed, so whatever is typed,
+// chosen or focused elsewhere stays. The focus in a block that is made again goes to the same place in it, and from one
+// that is gone to the next.
+export function filler(place) {
+  const made = new Map(); // key to { text, node }
+  return (blocks) => {
+    const focused = place.contains(document.activeElement) ? document.activeElement : null;
+    const held = focused && [...made].find(([, { node }]) => node.contains(focused));
+    const nth = held ? stops(held[1].node).indexOf(focused) : -1;
+    const order = [...made.keys()];
+    const keys = new Set(blocks.map(([key]) => key));
+    for (const [key, { node }] of made) if (!keys.has(key)) { node.remove(); made.delete(key); }
+    let before = null;
+    for (const [key, from, make] of blocks) {
+      const text = JSON.stringify([from, language]);
+      const old = made.get(key);
+      if (old?.text !== text) {
+        const node = make();
+        old?.node.replaceWith(node);
+        made.set(key, { text, node });
+      }
+      const { node } = made.get(key);
+      const here = before ? before.nextSibling : place.firstChild;
+      if (here !== node) place.insertBefore(node, here);
+      before = node;
+    }
+    if (!focused || document.activeElement === focused) return;
+    if (focused.isConnected) { focused.focus({ preventScroll: true }); return; }
+    if (!held) return;
+    const [key] = held;
+    if (made.has(key)) {
+      const { node } = made.get(key);
+      (stops(node)[nth] ?? firstStop(node))?.focus({ preventScroll: true });
+      return;
+    }
+    const i = order.indexOf(key);
+    const next = [...order.slice(i + 1), ...order.slice(0, i).reverse()].find((other) => made.has(other) && firstStop(made.get(other).node));
+    if (next) firstStop(made.get(next).node).focus({ preventScroll: true });
+  };
+}

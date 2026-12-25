@@ -1,0 +1,18 @@
+// Made-up statuses for looking at the alley and for the tests. window.fake drives it, and window.opened is the last chat it opened.
+// Its shape is described in panel/sources/orca.mjs.
+export function fakeSource(bots, open = () => {}) {
+  return {
+    async open(door) {
+      window.opened = door;
+      open(door);
+    },
+    traits: async (homes) => Object.fromEntries(homes.map((home) => [home, window.traits ?? { role: 'review', mood: 'none', guide: true }])),
+    async start(report) {
+      bots.forEach(({ name, state }, i) => {
+        report.place({ home: `home-${i}`, name, bot: true });
+        if (state) report.agent({ home: `home-${i}`, key: `agent-${i}`, pane: `pane-${i}`, state, since: Date.now(), at: Date.now() });
+      });
+      window.fake = report;
+    },
+  };
+}

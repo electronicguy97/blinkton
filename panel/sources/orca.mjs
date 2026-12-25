@@ -1,0 +1,80 @@
+// Statuses from Orca, with nothing more than agent:read and workspace:read.
+// Another place to live (a worker, VS Code) needs only its own file with the same shape:
+//   source.start(report, homes, unnamed) begins to report and may ask about the homes that are already known, unnamed: those without a name.
+//   report.agent({ home, key, pane, state, since, at, outcome }), report.roster(home, agents), report.place({ home, name }),
+//   report.gone(home); village.mjs says what each means.
+const STATE = { working: 'work', blocked: 'wait', waiting: 'wait', done: 'done' };
+const OUTCOME = { success: 'done', failure: 'failed', cancellation: 'stopped', interruption: 'stopped', superseded: 'superseded' };
+const EVERY = 60000;
+const UNSEEN = 60 * 60000; // looks while nobody sees the panel, so Orca drops nothing that was not counted
+
+// A page that is not on the screen gets no frame to draw. It waits here, and goes on as soon as it is seen.
+export const seen = () => new Promise((resolve) => {
+  const late = setTimeout(resolve, UNSEEN);
+  requestAnimationFrame(() => { clearTimeout(late); resolve(); });
+});
+
+// Does something every minute, as long as somebody can see it.
+export function whileSeen(job) {
+  let waits = false;
+  setInterval(async () => {
+    if (waits) return;
+    waits = true;
+    await seen();
+    await job();
+    waits = false;
+  }, EVERY);
+}
+
+export function orcaSource(orca) {
+  return {
+    async start(report, homes) {
+      const heard = new Map(); // home to the number of its events, to notice one that came while asking
+      const keys = new Map(); // pane to the agent last heard from it
+      const lit = new Set(); // homes where something still runs
+      let focus = '';
+
+      // Titles and tasks come along in the answer. They are not looked at.
+      async function ask(home) {
+        const before = heard.get(home);
+        let agents = [];
+        try {
+          ({ agents } = await orca.host.call('agents.list', { workspaceId: home }));
+        } catch (error) {
+          if (error.code === 'rate_limited') return;
+          // Otherwise the workspace is gone or closed: nothing runs in it.
+        }
+        if (heard.get(home) !== before) { await ask(home); return; }
+        const list = agents.map(({ sessionId, terminalId, agent, state, stateStartedAt }) => (
+          { key: sessionId ?? terminalId ?? `${home} ${agent}`, state: STATE[state], since: stateStartedAt, at: stateStartedAt }));
+        if (list.some(({ state }) => state !== 'done')) lit.add(home); else lit.delete(home);
+        report.roster(home, list);
+      }
+
+      orca.on('agent.status.changed', ({ workspaceListId, workspaceId, paneKey, terminalId, sessionId, state, receivedAt, mainAgent }) => {
+        const home = workspaceListId ?? workspaceId;
+        if (!home) return;
+        heard.set(home, (heard.get(home) ?? 0) + 1);
+        if (state !== 'done') lit.add(home);
+        const key = sessionId ?? terminalId ?? paneKey;
+        report.agent({ home, key, pane: paneKey, state: STATE[state], since: mainAgent?.stateStartedAt ?? null, at: receivedAt, outcome: OUTCOME[mainAgent?.outcome] ?? null });
+        // A pane that goes on as another agent leaves the first one behind.
+        if ((keys.get(paneKey) ?? key) !== key) ask(home);
+        keys.set(paneKey, key);
+      });
+      // Comes once on its own, then when the owner looks at another workspace or its terminals change.
+      orca.on('workspace.changed', ({ context }) => {
+        if (!context?.workspaceId) return;
+        const { workspaceId: home, displayName, terminals } = context;
+        if (displayName) report.place({ home, name: displayName });
+        const now = JSON.stringify([home, terminals.map(({ id }) => id)]);
+        if (now !== focus) ask(home);
+        focus = now;
+      });
+      orca.on('workspace.removed', ({ workspaceListId, workspaceId }) => report.gone(workspaceListId ?? workspaceId));
+
+      whileSeen(async () => { for (const home of [...lit]) await ask(home); }); // a closed chat says nothing
+      for (const home of homes) await ask(home); // one by one: a panel may not ask too much at once
+    },
+  };
+}

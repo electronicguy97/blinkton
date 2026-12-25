@@ -1,0 +1,75 @@
+// Statuses as in orca.mjs, and from the worker the names of all bots and what they send each other.
+import { orcaSource, seen, whileSeen } from './orca.mjs';
+
+const SOON = 1500; // a message makes a bot start or stop, and is written a moment around that
+const APART = 10000; // at most one look in this time
+const LATE = 5 * 60000; // a new bot may be there before its guide is written, so it is looked for this long
+
+export function linkedSource(orca) {
+  const statuses = orcaSource(orca);
+  return {
+    letters: true, // knows who talks to whom
+    open: ({ home, pane }) => orca.plugin.request('open', { home, pane }),
+    traits: (homes) => orca.plugin.request('traits', { homes }), // what their guides say, for a look
+    async start(report, homes, unnamed) {
+      const known = new Set(homes);
+      const settled = new Set(homes.filter((home) => !unnamed.includes(home))); // have their look, which only the owner changes
+      const met = new Map(); // home to when it was first seen here
+      let failed = false; // the last look at the letters
+      let timer = null;
+      let looked = 0;
+
+      // Which agent works in a project: claude, codex and so on.
+      const kindIn = (home) => orca.host.call('agents.list', { workspaceId: home }).then(({ agents }) => agents[0]?.agent, () => undefined);
+      async function places() {
+        const all = (await orca.plugin.request('places')).filter(({ home, here }) => here || known.has(home));
+        const fresh = all.filter(({ home }) => !settled.has(home));
+        const bots = fresh.filter(({ bot }) => bot).map(({ home }) => home);
+        const traits = bots.length ? await orca.plugin.request('traits', { homes: bots }).catch(() => ({})) : {};
+        const kinds = new Map();
+        for (const { home, bot } of fresh) if (!bot) kinds.set(home, await kindIn(home));
+        for (const { home, name, bot } of all) {
+          known.add(home);
+          if (!met.has(home)) met.set(home, Date.now());
+          if (!bot || traits[home]?.guide || Date.now() - met.get(home) >= LATE) settled.add(home);
+          report.place({ home, name, bot, traits: traits[home], kind: kinds.get(home) });
+        }
+      }
+      async function look() {
+        await seen();
+        looked = Date.now();
+        try {
+          report.letters(await orca.plugin.request('letters'));
+          failed = false;
+        } catch { failed = true; }
+        report.lost(failed);
+        timer = null;
+      }
+      function soon() { timer ??= setTimeout(look, Math.max(SOON, looked + APART - Date.now())); }
+
+      await places().catch(() => report.lost(true));
+      timer = setTimeout(look, 0);
+      whileSeen(() => { // a new bot, a new name. Runs a command only when the last one failed.
+        if (failed) soon();
+        return places().catch(() => {});
+      });
+      await statuses.start({
+        ...report,
+        agent(event) {
+          if (!known.has(event.home)) { known.add(event.home); places().catch(() => {}); }
+          report.agent(event);
+          soon();
+        },
+        // The owner looks at a workspace. Only places() knows whether it is a bot, and what its guide says.
+        place(event) {
+          if (settled.has(event.home)) report.place(event);
+          else places().catch(() => {});
+        },
+        // Looking at a project where nothing runs is no reason for a window.
+        roster(home, agents) {
+          if (known.has(home) || agents.some(({ state }) => state !== 'done')) report.roster(home, agents);
+        },
+      }, [...known]);
+    },
+  };
+}
