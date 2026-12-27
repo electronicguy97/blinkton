@@ -80,7 +80,7 @@ export default (test, openPage) => {
     check(await page.evaluate(`!!document.activeElement.closest('.undo')`), `모두 치운 뒤 초점이 ${await page.evaluate('document.activeElement.className')}`);
     await page.key('Enter', 13, '\r');
     check(await page.evaluate(`!!document.activeElement.closest('.all')`), `되돌린 뒤 초점이 ${await page.evaluate('document.activeElement.className')}`);
-    check((await page.text('.page')).includes('되돌린 쪽지 2장은 이미 세었습니다') && !(await page.text('.page')).includes('더 치우면'), `되돌린 뒤 ${await page.text('.page')}`);
+    check((await page.text('.page')).includes('되돌린 쪽지 2장은 다시 치워도 마을 공사에 더하지 않습니다') && !(await page.text('.page')).includes('더 치우면'), `되돌린 뒤 ${await page.text('.page')}`);
     await page.shot('week-counted-219');
     await page.key('Enter', 13, '\r');
     check(await page.evaluate(`document.querySelector('.toast').hidden`), '되돌려 놓았다는 옛 알림이 남습니다');
@@ -171,13 +171,13 @@ export default (test, openPage) => {
     const page = await openPage('demo/index.html?bots=0', { width: 219, still: true, before: seed({ things: { empty: 'red' }, beds: [{ colour: 'white', day: dayOf(Date.now(), 1) }, null, null] }, { names: [] }) });
     await page.press('[data-spot="bed"]');
     const plots = () => page.evaluate(`[...document.querySelectorAll('.plot')].map((p) => p.textContent).join()`);
-    check(await plots() === '하얀 데이지내일 핍니다,빈 칸,빈 칸', `화단이 ${await plots()}`);
+    check(await plots() === '하얀 데이지내일 핍니다,빈자리,빈자리', `화단이 ${await plots()}`);
     check(await page.evaluate(`[...document.querySelectorAll('.card button')].filter((b) => b.textContent === '심기').length`) === 1, '심기가 여럿입니다');
     await page.shot('week-bed-219');
     await page.press('.card > .wide:last-child');
     await page.press('[data-thing="empty"]');
     await page.press('.card .wide');
-    check(await page.evaluate(`document.activeElement.dataset.spot`) === 'bed' && (await page.text('.over + .toast')) === '빨간 튤립, 광장 화단에 두었습니다.', '거둔 꽃이 어디로 갔는지 모릅니다');
+    check(await page.evaluate(`document.activeElement.dataset.spot`) === 'bed' && (await page.text('.over + .toast')) === '빨간 튤립, 광장 화단에서 다시 고를 수 있습니다.', '거둔 꽃이 어디로 갔는지 모릅니다');
     await page.press('[data-spot="bed"]');
     check((await page.text('.hand')).includes('1'), '거둔 꽃이 화단에 없습니다');
     return page;
@@ -189,7 +189,7 @@ export default (test, openPage) => {
     const page = await openPage('demo/index.html', { width, language, still: true, before: seed({ visit: { lots: [], asks: 0, guests: 1 }, beds: [{ colour: 'red', day: day(1) }, null, null], guests: { here: [{ id: 'crab', at: 'square', since: Date.now() }], met, came: Date.now(), checked: Date.now() } }) });
     await page.press('[data-spot="board"]');
     const text = await page.text('.page');
-    const [bell, tulip, blooms, calls] = language === 'ko' ? ['작은 종', '빨간 튤립', '내일 핍니다', '놓아두면 좋아하는 손님이 있습니다'] : ['little bell', 'Red tulip', 'Blooms tomorrow', 'Someone likes it on display'];
+    const [bell, tulip, blooms, calls] = language === 'ko' ? ['작은 종', '빨간 튤립', '내일 핍니다', '내놓으면 새 손님이 찾아옵니다'] : ['little bell', 'Red tulip', 'Blooms tomorrow', 'Put it out and a new guest will come'];
     check([bell, tulip, blooms, calls].every((one) => text.includes(one)), `게시판이 ${text}`);
     await page.noSideScroll('게시판');
     await page.shot(`week-soon-${width}`);
