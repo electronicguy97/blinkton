@@ -19,6 +19,14 @@ function counts({ residents = [], teams, pairs, ties }) {
     residents.reduce((n, r) => n + r.notes.length, 0), count(teams), count(pairs), count(ties)];
 }
 
+// Whether all that was saved is still there. Nothing said, and numbers that begin where they have to, are no loss.
+export function isWhole(before, after) {
+  if (before == null || before === false) return true;
+  if (typeof before !== 'object') return before === after;
+  if (Array.isArray(before)) return Array.isArray(after) && before.length === after.length && before.every((one, i) => isWhole(one, after[i]));
+  return Boolean(record(after)) && Object.entries(before).every(([name, one]) => (name === 'version' || name === 'next' ? number(one) || one == null : isWhole(one, after[name])));
+}
+
 export function checkMigration(before, after) {
   if (counts(mend(before)).join() !== counts(after).join()) throw new Error('incomplete village migration');
 }

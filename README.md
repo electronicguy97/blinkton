@@ -59,7 +59,7 @@ A look stays as it is when `SOUL.md` changes. **Remake from SOUL**, on the bot's
 
 ## What it saves
 
-One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot, with a short mark for each work so it is counted once), who asked whom how often and when they last did, daily counts for the last 14 days, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last changes is kept beside it, as well as anything that could once not be read, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
+One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot, with a short mark for each work so it is counted once), who asked whom how often and when they last did, daily counts for the last 14 days, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last changes is kept beside it, as well as what could once not be read, as long as there is room, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
 
 Nothing leaves your computer. There is no network request, no account, no tracking and no model call.
 
@@ -87,6 +87,10 @@ All of it is in [`worker/`](worker), about 220 lines.
 - A note opens the exact chat. If Orca can no longer tell which chat it was, the bot's workspace opens instead.
 - Orca can keep Blinkton open in several workspaces. All of them show one village: what you do in one appears in the others when you come back to them, or within a minute.
 - Going back from 0.2 to 0.1 opens the village as it was just before it moved to 0.2. What you did in 0.2 does not show in 0.1, and what you do in 0.1 after going back does not show in 0.2.
+- If Orca reports a failure late, a minute or more after it happened, in a chat Blinkton sees for the first time, it gets no note.
+- For an agent that is not a bot, a note opens its project folder. If several chats run there, you may see another one, but the note you pressed still counts as read.
+- If the saved village is damaged, Blinkton opens the newest save it can still read, or begins a new village, and says so. What could not be read stays in storage as long as there is room, but Blinkton cannot repair it.
+- When Blinkton is open in several workspaces and you close one just after a change, that change may be lost if another one saves at the same moment.
 
 ## Remove
 

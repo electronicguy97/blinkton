@@ -646,6 +646,58 @@ export default (test) => {
     assert.equal((await read(none)).mended?.how, 'all');
   });
 
+  test('새로 시작한 마을은 저장한 뒤에도, 다시 열어도 새로 시작했다고 알린다', async () => {
+    const [storage, a] = await two();
+    a.village.plant(0, 'red', T);
+    await a.save();
+    // The head is whole, and the pages of every save are gone.
+    for (const key of Object.keys(storage.values)) if (/^v2\.(town|save)\./.test(key)) delete storage.values[key];
+    const b = await panel(storage);
+    const { mended } = b.village.data;
+    assert.equal(mended.how, 'all');
+    for (const n of [1, 2]) {
+      b.village.agent(work('x', n));
+      await b.save(true);
+      assert.deepEqual([b.village.data.mended, (await read(storage)).mended], [mended, mended]);
+    }
+  });
+
+  for (const [what, lists, more] of [['깨져도', 'torn'], ['없어져도', undefined], ['깨지고 0.1의 마을에서 다시 옮겨도', 'torn', true], ['없어지고 0.1의 마을에서 다시 옮겨도', undefined, true]]) test(`머리와 저장 목록이 모두 ${what} 옛 쪽을 지우거나 덮어쓰지 않는다`, async () => {
+    const [storage, a] = await two();
+    for (const n of [1, 2]) { a.village.agent(work('x', n, 'failed')); await a.save(); }
+    storage.values['v2.head'] = 'torn';
+    for (const key of Object.keys(storage.values)) if (key.startsWith('v2.save.')) { if (lists) storage.values[key] = lists; else delete storage.values[key]; }
+    if (more) storage.values.village = { version: 1, next: 2, cleared: 0, seen: {}, residents: [{ id: 'r1', home: 'x', name: 'x', notes: [] }] };
+    const old = Object.entries(storage.values).filter(([key]) => /^v2\.(town|notes|log)\./.test(key));
+    assert.ok(old.length >= 4);
+    const store = await openStore(storage, () => 0, () => 0, 20);
+    const village = logged(createVillage(store.data));
+    assert.equal(village.data.mended.how, more ? 'some' : 'all');
+    for (const n of [1, 2, 3, 4, 5]) {
+      village.agent(work('y', n));
+      await store.save(village.data, { log: village });
+      await new Promise((done) => setTimeout(done, 150));
+    }
+    for (const [key, value] of old) assert.deepEqual(storage.values[key], value, key);
+    assert.ok(Object.keys(storage.values).filter(isKept).length <= old.length + 9);
+    assert.equal((await read(storage)).residents.find(({ home }) => home === 'y').notes.length, 5);
+  });
+
+  test('읽지 못한 쪽이 아주 많으면 저장할 자리를 남기고 나머지만 둔다', async () => {
+    const storage = memory();
+    storage.values['v2.head'] = 'torn';
+    for (let n = 1; n <= 200; n += 1) storage.values[`v2.notes.0.${n}`] = 'old';
+    const store = await openStore(storage, () => 0, () => 0, 20);
+    const village = logged(createVillage(store.data));
+    for (const n of [1, 2, 3, 4]) {
+      village.agent(work('y', n));
+      await store.save(village.data, { log: village });
+      await new Promise((done) => setTimeout(done, 150));
+    }
+    const left = Object.values(storage.values).filter((value) => value === 'old').length;
+    assert.ok(left > 100 && left <= 131, `${left}`);
+  });
+
   test('두 패널에서 동시에 새 팀을 만들고 이름을 지어도 둘 다 남는다', async () => {
     const [storage, a, b] = await two();
     a.village.join('r1', 'new');

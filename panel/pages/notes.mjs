@@ -147,6 +147,7 @@ export function notes(ui) {
           return node;
         }]] : []),
         ...(done.length ? [['reads', null, () => el('p', 'soft pad', t.readClears)]] : []),
+        ...(done.some(({ linked, notes: mine }) => mine.some(({ outcome, pane }) => (outcome === 'failed' || outcome === 'stopped') && !(linked && pane))) ? [['no-chat', null, () => el('p', 'soft pad', t.noChatClears)]] : []),
         ...after,
       ];
     },

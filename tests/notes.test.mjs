@@ -189,6 +189,24 @@ export default (test, openPage) => {
     return page;
   });
 
+  for (const [width, language] of [[219, 'en'], [350, 'ko']]) test(`열 대화를 모르는 실패·중단 쪽지가 있을 때만 치우는 법을 한 줄로 알린다 (폭 ${width})`, async () => {
+    const at = Date.now() - 5 * MIN;
+    const line = language === 'ko' ? '대화를 열 수 없는 실패·중단 쪽지는 치우기를 눌러 치웁니다.' : 'If a failed or stopped note has no chat to open, press Clear.';
+    let page;
+    for (const [notes, is] of [[{ 1: [{ outcome: 'failed', at, pane: 'p1' }], 2: [{ outcome: 'done', at }] }, false], [{ 1: [{ outcome: 'done', at }], 2: [{ outcome: 'stopped', at }] }, true]]) {
+      await page?.close();
+      page = await openPage('demo/index.html', { width, language, still: true, before: sills(notes) });
+      await page.press('[data-tab="notes"]');
+      check(await page.evaluate(`[...document.querySelectorAll('p')].filter((n) => n.textContent === ${JSON.stringify(line)}).length`) === Number(is), `${is ? '알리지 않습니다' : '필요 없을 때 알립니다'}`);
+      check((await page.text('.done .keep')) === (language === 'ko' ? '치우기' : 'Clear'), '단추 이름이 다릅니다');
+      await page.noSideScroll('쪽지 탭');
+    }
+    await page.shot(`notes-no-chat-${width}`);
+    await page.press('[data-note="r2"] .keep');
+    check(!(await page.text('main')).includes(line), '치운 뒤에도 알립니다');
+    return page;
+  });
+
   for (const [width, language] of [[219, 'en'], [350, 'ko']]) test(`모두 치우기는 실패한 것도 함께 치우고 10초 동안 되돌릴 수 있다 (폭 ${width})`, async () => {
     const now = Date.now();
     const page = await openPage('demo/index.html', { width, language, still: true, before: `const wait = setTimeout; window.realTimeout = wait; window.setTimeout = (job, ms) => (ms === 10000 ? (window.tenSeconds = job, 0) : wait(job, ms));

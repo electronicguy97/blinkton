@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 import { posix } from 'node:path';
 import { migrate } from '../panel/migrate.mjs';
 import { openStore as openAnywhere } from '../panel/store.mjs';
+import { createVillage as villageOf } from '../panel/village.mjs';
 
 const openStore = (storage) => openAnywhere(storage, () => 0); // revisions that can be told in advance
 
@@ -124,6 +126,73 @@ export default (test) => {
     const saved = Object.freeze({ version: 1, residents: [{ id: 'r7', notes: [] }] });
     assert.deepEqual(migrate(saved), { ...saved, version: 2, next: 8, cleared: 0, seen: {} });
     assert.deepEqual(await read(memory({ village: { version: 1 } })), { version: 2, next: 1, cleared: 0, seen: {}, residents: [] });
+  });
+
+  test('0.1의 자료에서 틀린 칸을 빼고 옮겼으면 일부를 읽지 못했다고 하고, 멀쩡하면 아무 말도 하지 않는다', async () => {
+    const whole = () => ({ ...town(2), version: 1 });
+    const spoil = {
+      'a field of a bot': (village) => { village.residents[0].nick = 5; },
+      'a look': (village) => { village.residents[0].look = 'red'; },
+      'a bot': (village) => { village.residents.push({ name: 'x', notes: [] }); },
+      'a bot twice': (village) => { village.residents.push({ ...village.residents[0] }); },
+      'the notes of a bot': (village) => { village.residents[0].notes = 'torn'; },
+      'a note': (village) => { village.residents[0].notes.push('torn'); },
+      'the time of a note': (village) => { village.residents[0].notes.push({ outcome: 'done', at: 'noon' }); },
+      'the number of cleared notes': (village) => { village.cleared = '7'; },
+      'a pair': (village) => { village.pairs = { 'r1 r2': { asks: 'x' } }; },
+      'the talk of a pair': (village) => { village.pairs = { 'r1 r2': { asks: 1, talk: 'x', at: 1 } }; },
+      'the teams': (village) => { village.teams = []; },
+      'all bots': (village) => { village.residents = 'torn'; },
+    };
+    for (const [what, change] of Object.entries(spoil)) {
+      const village = whole();
+      change(village);
+      const storage = memory({ village });
+      const { mended } = await read(storage);
+      assert.equal(mended?.how, 'some', what);
+      assert.deepEqual((await read(storage)).mended, mended, what); // told once, and kept with the village
+      assert.deepEqual(storage.values.village, village);
+    }
+    const plain = {
+      'nothing special': () => {},
+      'no time': (village) => { village.residents[0].notes.push({ outcome: null, at: null }, { outcome: 'done' }); },
+      'fields without a value': (village) => { Object.assign(village.residents[0], { auto: null, team: null, nick: null, look: null, home: null }); },
+      'missing fields': (village) => { for (const name of ['next', 'cleared', 'seen']) delete village[name]; },
+      'a number that is too low': (village) => { village.next = 1; },
+      'unknown fields': (village) => { village.later = { a: [1] }; },
+    };
+    for (const [what, change] of Object.entries(plain)) {
+      const village = whole();
+      change(village);
+      assert.equal((await read(memory({ village }))).mended, undefined, what);
+    }
+  });
+
+  // saved-0.2.json is what 0.2 saved, of bots that never were. It stays as it is: every later version has to open it.
+  // values: the storage, village: what was in it, before: the same one save earlier.
+  test('0.2가 저장한 견본을 그대로 열고, 머리나 마지막 저장본이 깨졌어도 열며, 이어서 저장한다', async () => {
+    const sample = async () => JSON.parse(await readFile(new URL('./saved-0.2.json', import.meta.url), 'utf8'));
+    const { values, village, before } = await sample();
+    const head = values['v2.head'];
+    assert.ok(head.pages.log.length > 1 && head.past.length > 1 && values[`v2.save.${head.revision}`]);
+    const storage = memory(values);
+    const store = await openStore(storage);
+    assert.deepEqual(store.data, village);
+    assert.deepEqual(storage.changes, []);
+    const opened = villageOf(store.data);
+    assert.deepEqual(opened.people().map(({ name, team, notes }) => [name, team, notes.length]), [['Hazel', 't3', 4], ['토리', 't3', 6], ['Pebble', 't2', 6], ['구름이', null, 4]]);
+    opened.agent({ home: 'home-1', key: 'later', pane: 'later', state: 'done', outcome: 'failed', at: village.countedAt + 9e8, since: village.countedAt + 9e8 });
+    await store.save(opened.data);
+    const { mended, ...again } = await read(storage);
+    assert.deepEqual([again, mended], [JSON.parse(JSON.stringify(opened.data)), undefined]);
+    assert.deepEqual(storage.values.village, values.village);
+    for (const name of values['v2.lost'].names) assert.deepEqual(storage.values[name], values[name]);
+    // Without its head, and without the last save.
+    const torn = memory({ ...values, 'v2.head': 'torn' });
+    assert.deepEqual(await read(torn), village);
+    const { [`v2.notes.0.${head.pages.notes[0]}`]: _, ...rest } = values;
+    const { mended: told, ...older } = await read(memory(rest));
+    assert.deepEqual([older, told.how], [before, 'some']);
   });
 
   test('더 새 판이면 아무것도 쓰지 않는다', async () => {

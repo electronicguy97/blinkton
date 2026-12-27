@@ -1,11 +1,12 @@
 // Keeps the village in the plugin's storage, in pages that saves share as long as they don't change.
 // Every save leaves a list of its pages under a name of its own, and the head is the list of the last one. When something
 // cannot be read, the newest save that is whole opens. What could not be read is not taken away then.
-import { checkMigration, checkVillage, mend, migrate } from './migrate.mjs';
+// This is how 0.2 saves, and every later version has to read it: see tests/saved-0.2.json.
+import { checkMigration, checkVillage, isWhole, mend, migrate } from './migrate.mjs';
 import { emptyVillage } from './village.mjs';
 
 const HEAD = 'v2.head';
-const LOST = 'v2.lost'; // { heads }: lists of pages that could not be read, see openStore
+const LOST = 'v2.lost'; // { names }: what could not be read, the last first, see openStore
 const PARTS = ['town', 'notes', 'log'];
 const key = (part, i, revision) => `v2.${part}.${i}.${revision}`;
 const nameOf = ({ revision }) => `v2.save.${revision}`;
@@ -17,7 +18,8 @@ const MOST_CALLS = 100; // in ten seconds. Orca allows 120 for all panels of a p
 const SPARE = 10000; // ms a save and its pages stay when newer ones took its place: a head another panel is just writing may need them
 const STRAY = 6; // times as long for what belongs to no save, which another panel may be writing just now
 // How many such pages at most. Orca keeps five megabytes for a plugin, and a village needs its pages three times while it is saved.
-const mostSpare = (pages) => Math.max(0, Math.min(30, 120 - 3 * pages));
+const mostSpare = (pages, lost = 0) => Math.max(0, Math.min(30, 120 - 3 * pages - lost));
+const mostLost = (pages) => Math.max(0, 140 - 3 * pages); // and so many that could not be read, or there would be no room to save
 const SLOW = 60; // ms. While a head was looked at and written for so long another panel may have saved, and it says so after 80.
 const PAST = 60; // so many saves before a head are told in it
 
@@ -145,14 +147,17 @@ async function getHead(storage, name, most = 5) {
     throw error;
   }
 }
+const namesOf = (lost) => (Array.isArray(lost?.names) ? lost.names.filter((name) => typeof name === 'string') : []);
 const isHead = async (storage, head, tries) => JSON.stringify(await getHead(storage, HEAD, tries) ?? null) === JSON.stringify(head ?? null);
 
 // The lists of all saves there are, the newest first. known: save to its list, which never changes.
 async function savesIn(storage, known = new Map()) {
-  const names = (await storage.keys()).filter(isSave);
+  const there = await storage.keys();
+  const names = there.filter(isSave);
   for (const name of names) if (!known.has(name)) known.set(name, await getHead(storage, name));
   const all = names.map((name) => known.get(name)).filter(valid);
   all.torn = all.length < names.length;
+  all.pages = there.filter(isPage);
   // Whatever the clock said, one is not older than those it goes on from.
   const times = new Map(all.map(({ check, time }) => [check, time]));
   const since = new Map(all.map(({ check, time, past }) => [check, Math.max(time, ...past.map((one) => times.get(one) ?? 0))]));
@@ -175,7 +180,7 @@ async function load(storage, tries = 3) {
     if (await isHead(storage, at)) await wait(1000);
     return load(storage, tries - 1);
   }
-  const failed = Math.max(0, first?.revision ?? 0, ...saves.map(({ revision }) => revision));
+  const failed = Math.max(0, first?.revision ?? 0, ...saves.map(({ revision }) => revision), ...all.pages.map((name) => Number(name.split('.')[3])));
   const lost = first ? [first] : [];
   for (const one of saves) {
     const found = await read(storage, one);
@@ -258,6 +263,19 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   const retire = (names) => { for (const name of names) if (!retired.has(name)) retired.set(name, performance.now() + spare); };
   let last = await load(storage);
   let data = last.data;
+  const told = new Set(); // lists that could not be read, and the owner knows it
+  function tell(data, how, heads) {
+    data.mended = { at: Date.now(), how };
+    for (const { check } of heads) told.add(check);
+  }
+  // Keeps what there is of the lost ones. When nobody can say any more which pages belong together, these are all that no list names.
+  async function keepLost(heads) {
+    const saves = await savesIn(storage);
+    const named = new Set(saves.flatMap(keys));
+    const names = [...heads.flatMap((head) => [nameOf(head), ...keys(head)]), ...(saves.torn || !saves.length ? saves.pages.filter((name) => !named.has(name)) : [])];
+    if (names.length) await storage.set(LOST, { names: [...new Set([...names, ...namesOf(await getHead(storage, LOST))])].slice(0, mostLost(0)) });
+  }
+  if (last.lost) await keepLost(last.lost).catch(() => {}); // the first save tries again
   let unread = last.lost;
   let lost = unread && 'some';
   if (!data) {
@@ -274,6 +292,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       lost &&= 'all';
     } else {
       data = migrate(saved);
+      if (!isWhole(saved, data)) tell(data, 'some', []);
       const parts = split(data);
       checkMigration(saved, join(parts));
       try { last = await write(storage, last, parts, retire, jump); } catch (error) {
@@ -283,14 +302,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       }
     }
   }
-  // Tells it for a while, and keeps what there is of the lost ones.
-  async function tellLost(data, how, heads) {
-    data.mended = { at: Date.now(), how };
-    const before = await getHead(storage, LOST);
-    const all = [...heads, ...(Array.isArray(before?.heads) ? before.heads.filter(valid) : [])];
-    await storage.set(LOST, { heads: all.filter(({ check }, i) => all.findIndex((other) => other.check === check) === i).slice(0, 4) });
-  }
-  if (lost) await tellLost(data, lost, unread).catch(() => {});
+  if (lost) tell(data, lost, unread);
 
   const lists = new Map(); // see savesIn
   const mine = new Set([last.head?.check, ...(last.head?.past ?? [])]); // heads whose changes are in this panel
@@ -308,7 +320,11 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       found.lost = [...(found.lost ?? []), found.head];
       delete found.head;
     }
-    if (job.log && found.lost?.some(({ check }) => !mine.has(check))) await tellLost(job.data, 'some', found.lost).catch(() => {});
+    if (job.log && found.lost) {
+      const unknown = found.lost.filter(({ check }) => !mine.has(check));
+      await keepLost(unknown).catch(() => {});
+      if (unknown.some(({ check }) => !told.has(check))) tell(job.data, 'some', unknown);
+    }
     return found.head || !found.failed ? found : { at: found.at, failed: found.failed, lost: found.lost };
   }
   // What another panel saved while this one wrote its head: it was written over. began: when this one did, from: what it went on from.
@@ -369,9 +385,10 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   // Takes away saves that newer ones go on from, and pages that no save needs.
   // head: the one in storage, when it was looked at just now.
   let swept = 0;
+  let held = 0; // how many are kept that could not be read
   async function sweep(head) {
     const time = performance.now();
-    const most = head ? mostSpare(keys(head).length) : 0;
+    const most = head ? mostSpare(keys(head).length, held) : 0;
     if (time < swept && [...retired.values()].filter((due) => due <= time + spare).length <= most) return;
     swept = time + spare / 2;
     head ??= await getHead(storage, HEAD);
@@ -388,15 +405,14 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       else if (list.check === parent || !(retired.get(name) <= time)) for (const one of [name, ...keys(list)]) needed.add(one);
       if (list.check !== parent && list.check !== head.check && !retired.has(name)) retired.set(name, time + STRAY * spare);
     }
-    if (names.includes(LOST)) {
-      const lost = ((await getHead(storage, LOST))?.heads ?? []).filter(valid).flatMap((list) => [nameOf(list), ...keys(list)]).filter((name) => names.includes(name));
-      if (3 * keys(head).length + lost.length <= 140) for (const name of lost) needed.add(name); // or there would be no room to save
-    }
+    const lost = names.includes(LOST) ? namesOf(await getHead(storage, LOST)).filter((name) => names.includes(name) && !needed.has(name)).slice(0, mostLost(keys(head).length)) : [];
+    for (const name of lost) needed.add(name);
+    held = lost.length;
     for (const name of names) if ((isPage(name) || isSave(name)) && !retired.has(name)) retired.set(name, time + STRAY * spare);
     for (const name of [...retired.keys()]) if ((needed.has(name) && isPage(name)) || name === nameOf(head) || !names.includes(name)) retired.delete(name);
     const going = [...retired].filter(([name]) => !needed.has(name)).sort(([, a], [, b]) => a - b);
     const now = performance.now();
-    const over = going.filter(([, due]) => due <= now + spare).length - mostSpare(keys(head).length);
+    const over = going.filter(([, due]) => due <= now + spare).length - mostSpare(keys(head).length, held);
     // The list before its pages.
     for (const [name] of going.filter(([, due], i) => due <= now || i < over).sort(([a], [b]) => isSave(b) - isSave(a))) {
       await storage.delete(name);
