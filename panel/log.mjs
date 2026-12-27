@@ -11,9 +11,9 @@ const SAVES = 10; // so many saves of this panel, and no longer than this, a sav
 const LONGEST = 2 * 60000;
 
 const homeOf = ([one]) => one?.home ?? one;
-// The same with other ids of residents: two panels may give one number to two new homes.
+// The same with other ids of residents and teams: two panels may give one number to two new ones.
 function renamed(value, name) {
-  if (typeof value === 'string') return value.replace(/^((?:sill:|home:)?)(r\d+)$/, (_, kind, id) => kind + name(id));
+  if (typeof value === 'string') return value.replace(/^((?:sill:|home:|team:)?)([rt]\d+)$/, (_, kind, id) => kind + name(id));
   if (Array.isArray(value)) return value.map((one) => renamed(one, name));
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, one]) => [key, key === 'name' || key === 'nick' ? one : renamed(one, name)]));
   return value;
@@ -33,7 +33,13 @@ export function logged(village) {
     next += 1;
     if (changes.length > MOST) changes.shift();
   }
-  const all = Object.fromEntries(CHANGES.map((name) => [name, (...args) => { note(name, args); return village[name](...args); }]));
+  const all = Object.fromEntries(CHANGES.map((name) => [name, (...args) => {
+    note(name, args);
+    const change = changes.at(-1);
+    const result = village[name](...args);
+    if (name === 'join' && args[1] === 'new') change.made = result;
+    return result;
+  }]));
   return {
     ...village,
     ...all,
@@ -59,7 +65,8 @@ export function logged(village) {
       const homes = new Map(village.data.residents.map(({ id, home }) => [id, home]));
       village.adopt(theirs);
       const missing = changes.filter((change) => !heads.some((head) => change.heads.has(head)));
-      const name = (id) => (homes.get(id) && village.data.residents.find(({ home }) => home === homes.get(id))?.id) ?? id;
+      const teams = new Map(); // team made here to the one it is there
+      const name = (id) => teams.get(id) ?? (homes.get(id) && village.data.residents.find(({ home }) => home === homes.get(id))?.id) ?? id;
       const recalled = new Set();
       village.repeat(() => {
         for (const change of missing) {
@@ -70,8 +77,11 @@ export function logged(village) {
             village.recall(change.person);
             recalled.add(change.person.home);
           }
-          const args = change.name === 'call' ? [name(change.args[0]), change.args[1]] : renamed(change.args, name); // a nickname may look like a number
-          try { village[change.name](...args); } catch { /* about somebody who is not there any more */ }
+          const args = ['call', 'rename'].includes(change.name) ? [name(change.args[0]), change.args[1]] : renamed(change.args, name); // a name may look like a number
+          try {
+            const result = village[change.name](...args);
+            if (change.made) teams.set(change.made, result);
+          } catch { /* about somebody who is not there any more */ }
         }
         for (const home of recalled) if (has(home)) village.gone(home);
       });

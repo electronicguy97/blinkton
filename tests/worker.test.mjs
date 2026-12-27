@@ -254,7 +254,7 @@ export default (test, openPage) => {
     window.letters = store('letters') ?? [];
     window.orca = {
       on(event, handler) { on[event] = handler; },
-      storage: { get: async (key) => store(key), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key) },
+      storage: { get: async (key) => store(key), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key), keys: async () => Object.keys(localStorage) },
       host: { call: async () => ({ agents: [] }) },
       plugin: { async request(name, input) {
         asked.push(name + (input ? ' ' + input.home : ''));
@@ -510,7 +510,7 @@ export default (test, openPage) => {
       const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`const ask = orca.plugin.request; window.held = null;
         orca.plugin.request = async (name, input) => { const answer = await ask(name, input);
           if (name === 'letters' && asked.filter((one) => one === name).length === 1) { if ('${when}' !== 'during') return answer; await new Promise((go) => { held = go; }); } return answer; };
-        const later = window.setTimeout; window.setTimeout = (f, ms) => later(() => { if (f.name === 'look' && '${when}' !== 'during' && !asked.includes('letters')) { tell('folder:2', 'done', 'success'); later(f, '${when}' === 'before' ? 0 : 1200); } else f(); }, ms);
+        const later = window.setTimeout; window.setTimeout = (f, ms) => later(() => { if (f.name === 'look' && '${when}' !== 'during' && !asked.includes('letters')) { tell('folder:2', 'done', 'success'); const real = Date.now; const told = real(); Date.now = () => (asked.includes('letters') ? real() : told + ('${when}' === 'before' ? 0 : 1200)); later(f, 0); } else f(); }, ms);
         letters = [{ n: 1, id: 'm1', from: 'folder:1', to: 'folder:2', kind: 'ask', at: Date.now() - 60000 }];`) });
       const answer = `letters.push({ n: 2, id: 'm2', from: 'folder:2', to: 'folder:1', kind: 'answer', at: Date.now() - 30000, of: 'm1' })`;
       if (when === 'during') {

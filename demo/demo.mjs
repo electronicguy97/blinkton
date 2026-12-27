@@ -9,6 +9,7 @@ const storage = {
   get: async (key) => JSON.parse(localStorage.getItem(key)),
   set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)),
   delete: async (key) => localStorage.removeItem(key),
+  keys: async () => Object.keys(localStorage),
 };
 // Orca would open the chat. Here a line says so, over the page.
 function sayOpened({ home }) {

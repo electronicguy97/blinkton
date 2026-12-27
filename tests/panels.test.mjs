@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { logged } from '../panel/log.mjs';
 import { openStore, paced } from '../panel/store.mjs';
 import { createVillage } from '../panel/village.mjs';
+import { inOwnTime } from './clock.mjs';
 
 const T = new Date(2026, 0, 5, 12).getTime();
 function memory(slow = () => 0) {
@@ -13,6 +14,7 @@ function memory(slow = () => 0) {
     async get(key) { await late(); return structuredClone(values[key]); },
     async set(key, value) { await late(); values[key] = structuredClone(value); },
     async delete(key) { await late(); delete values[key]; },
+    async keys() { return Object.keys(values); },
   };
 }
 // As app.mjs saves.
@@ -37,7 +39,7 @@ function gated(storage) {
   const gate = {
     on(method, key, late = false) { let came; let go; const all = { method, key, late, go: new Promise((done, fail) => { go = done; gate.fail = () => fail(new Error('reply lost')); }) }; const here = new Promise((done) => { came = done; }); wish = { ...all, came }; gate.go = go; return here; },
   };
-  return [{ get: (key) => call('get', key), set: (key, value) => call('set', key, value), delete: (key) => call('delete', key) }, gate];
+  return [{ get: (key) => call('get', key), set: (key, value) => call('set', key, value), delete: (key) => call('delete', key), keys: storage.keys }, gate];
 }
 const read = async (storage) => (await openStore(storage)).data;
 const HOUR = 3600000; // works further apart than this are a note each
@@ -269,18 +271,27 @@ export default (test) => {
   });
 
   test('쉬지 않고 바뀌어도 저장이 3초 넘게 밀리지 않는다', async () => {
-    const [storage, a] = await two();
-    const heads = [performance.now()];
-    const { set } = storage;
-    storage.set = async (key, value) => { await set(key, value); if (key === 'v2.head') heads.push(performance.now()); };
-    for (let n = 1; n <= 80; n += 1) {
-      a.village.agent(work('xy'[n % 2], n));
-      a.save();
-      await new Promise((done) => setTimeout(done, 200));
-    }
-    await a.save();
-    const gaps = heads.slice(1).map((at, i) => at - heads[i]);
-    assert.ok(Math.max(...gaps) < 3000, `저장 사이가 ${gaps.map(Math.round)}`);
+    const gaps = await inOwnTime(['panel/store.mjs', 'panel/village.mjs', 'panel/log.mjs'], async ({ openStore }, { createVillage }, { logged }) => {
+      const values = {};
+      const heads = [];
+      const store = await openStore({
+        get: async (key) => structuredClone(values[key]),
+        set: async (key, value) => { values[key] = structuredClone(value); if (key === 'v2.head') heads.push(performance.now()); },
+        delete: async (key) => { delete values[key]; },
+        keys: async () => Object.keys(values),
+      });
+      const village = logged(createVillage(store.data));
+      for (const home of ['x', 'y']) village.place({ home, name: home, bot: true, near: true });
+      heads.push(performance.now());
+      for (let n = 1; n <= 600; n += 1) {
+        const at = Date.now();
+        village.agent({ home: 'xy'[n % 2], key: `${n}`, pane: `p${n}`, state: 'done', outcome: 'done', at, since: at });
+        store.save(village.data, { log: village });
+        await new Promise((done) => setTimeout(done, 200));
+      }
+      return heads.slice(1).map((at, i) => at - heads[i]);
+    });
+    assert.ok(gaps.length > 40 && Math.max(...gaps) < 3000, `저장 사이가 ${gaps.map(Math.round)}`);
   });
 
   test('마지막 쓰기가 한도에 걸려 기다린 뒤에는 그사이 다른 패널이 저장한 것을 먼저 받는다', async () => {
@@ -383,7 +394,7 @@ export default (test) => {
       async set(key, value) {
         calls += 1;
         await storage.set(key, value);
-        if (key !== 'v2.previous') return;
+        if (!key.startsWith('v2.save.')) return;
         while (calls < 96) await bridge.get('x'); // so the look before the head takes the last room this panel has
         refuse = 3;
       },
@@ -431,7 +442,7 @@ export default (test) => {
     await a.save();
     b.village.agent(work('y', 2, 'failed'));
     for (const key of Object.keys(storage.values)) if (key.startsWith('v2.town.')) delete storage.values[key];
-    await assert.rejects(read(storage), /unreadable/);
+    assert.equal((await read(storage)).mended.how, 'all'); // a new panel opens nevertheless
     await b.save(true);
     await a.save(true);
     const { beds, residents: [, y] } = await read(storage);
@@ -440,7 +451,6 @@ export default (test) => {
 
   test('닫힌 패널이 남긴 쪽은 다음에 연 패널이 지운다', async () => {
     const storage = memory();
-    storage.keys = async () => Object.keys(storage.values);
     const pages = () => Object.keys(storage.values).filter((key) => /\d$/.test(key)).length;
     const store = async () => openStore(storage, undefined, () => 0, 20);
     let one = await store();
@@ -527,7 +537,7 @@ export default (test) => {
     a.village.call('r1', '하나');
     await a.save();
     for (const key of Object.keys(storage.values)) if (key.startsWith('v2.town.')) delete storage.values[key];
-    const here = gate.on('set', 'v2.previous');
+    const here = gate.on('set', 'v2.head');
     const saving = late.save(true);
     await here;
     await b.save(true);
@@ -539,7 +549,6 @@ export default (test) => {
 
   test('방금 연 패널도 쓰지 않게 된 쪽을 큰 마을에서는 바로 지운다', async () => {
     const storage = memory();
-    storage.keys = async () => Object.keys(storage.values);
     const first = await openStore({ ...storage, paced: true, room: async () => {} });
     const village = createVillage(first.data);
     for (let i = 0; i < 40; i += 1) village.place({ home: `h${i}`, name: `h${i}`, bot: true, near: true });
@@ -547,12 +556,117 @@ export default (test) => {
     await first.save(village.data);
     village.agent(work('h0', 20));
     await first.save(village.data); // the two villages share few pages now
-    const count = () => Object.keys(storage.values).filter((key) => /\d$/.test(key)).length;
+    const count = () => Object.keys(storage.values).filter((key) => /^v2\.(town|notes|log)/.test(key)).length;
     const one = Object.values(storage.values['v2.head'].pages).flat().length;
     assert.ok(one >= 40, `쪽이 ${one}`);
     const store = await openStore({ ...storage, paced: true, room: async () => {} }, undefined, () => 0);
     const again = createVillage(store.data);
     for (const n of [21, 22, 23]) { again.agent(work('h0', n)); await store.save(again.data); }
     assert.ok(count() <= 2 * one + 2, `한 판이 ${one}쪽인데 ${count()}쪽이 남았습니다`);
+  });
+
+  const isKept = (key) => /^v2\.(town|notes|log)/.test(key);
+  // A village of so many pages that nothing old can be spared.
+  function crowd(village) {
+    for (let i = 0; i < 40; i += 1) village.place({ home: `h${i}`, name: `h${i}`, bot: true, near: true });
+    for (let i = 0; i < 40; i += 1) for (let n = 0; n < 20; n += 1) for (let k = 0; k < 11; k += 1) village.agent({ ...work(`h${i}`, n, 'done', `${i} ${n} ${k}`.padEnd(80, 'a')), pane: `${i}`.padEnd(110, 'p') });
+  }
+  for (const big of [false, true]) test(`머리가 아주 늦게 쓰여 옛 쪽을 가리켜도 마을은 열리고 아무것도 잃지 않는다 (${big ? '큰' : '작은'} 마을)`, async () => {
+    const storage = memory();
+    const fast = (one) => ({ ...one, paced: true, room: async () => {} });
+    const [slow, gate] = gated(storage);
+    const [first] = [await panel(fast(storage), () => 0)];
+    first.village.tick(T);
+    for (const home of ['x', 'y']) first.village.place({ home, name: home, bot: true, near: true });
+    if (big) crowd(first.village);
+    await first.save();
+    const open = async (bridge) => {
+      const store = await openStore(fast(bridge), undefined, () => 0, 30);
+      const village = logged(createVillage(store.data));
+      return { village, save: (look = false) => store.save(village.data, { look, log: village }) };
+    };
+    const [a, b] = [await open(storage), await open(slow)];
+    b.village.plant(1, 'yellow', T);
+    const here = gate.on('set', 'v2.head');
+    const saving = b.save();
+    await here;
+    const late = new Promise((done) => setTimeout(done, 1200));
+    for (const n of [1, 2, 3, 4]) { a.village.agent(work('x', n, 'failed')); await a.save(); await new Promise((done) => setTimeout(done, 60)); }
+    await late;
+    // Whoever opens it right then sees the newest one that is whole.
+    const between = { ...storage.values };
+    gate.go();
+    await new Promise(setImmediate);
+    const seen = memory();
+    Object.assign(seen.values, structuredClone(between), { 'v2.head': structuredClone(storage.values['v2.head']) });
+    const failed = (data) => data.residents.find(({ home }) => home === 'x').notes.length;
+    const opened = await read(seen);
+    assert.equal(failed(opened), 4);
+    assert.equal(opened.mended.how, 'some');
+    // The first panel is closed by now, and the late one finds what it wrote over.
+    await saving;
+    await b.save(true);
+    const data = await read(storage);
+    assert.deepEqual([failed(data), data.beds[1].colour, data.mended], [4, 'yellow', undefined]);
+  });
+
+  test('머리가 일부만 깨진 채 옛 마을을 든 패널이 저장해도 다른 패널이 저장한 것을 잃지 않는다', async () => {
+    const [storage, a, b] = await two();
+    b.village.agent(work('x', 1, 'failed'));
+    b.village.plant(0, 'red', T);
+    await b.save();
+    storage.values['v2.head'] = { ...storage.values['v2.head'], sums: { town: 1 } };
+    a.village.call('r2', '둘째');
+    await a.save();
+    await b.save(true);
+    for (const { residents: [x, y], beds, mended } of [await read(storage), a.village.data, b.village.data]) assert.deepEqual([x.notes.length, y.nick, beds[0].colour, mended], [1, '둘째', 'red', undefined]);
+  });
+
+  test('쪽지를 읽지 못해도 나머지 마을은 열리고, 읽지 못한 것을 지우지 않으며, 그렇다고 알린다', async () => {
+    const [storage, a] = await two();
+    a.village.plant(0, 'red', T);
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    for (const key of Object.keys(storage.values)) if (key.startsWith('v2.notes.')) delete storage.values[key];
+    const left = Object.keys(storage.values).filter(isKept);
+    const store = await openStore(storage, undefined, () => 0, 20);
+    const village = logged(createVillage(store.data));
+    assert.deepEqual([village.data.beds[0].colour, village.people().map(({ name }) => name), village.data.mended.how], ['red', ['x', 'y'], 'some']);
+    for (const n of [1, 2, 3, 4]) {
+      village.agent(work('y', n));
+      await store.save(village.data, { log: village });
+      await new Promise((done) => setTimeout(done, 150));
+    }
+    for (const key of left) assert.ok(key in storage.values, `${key}을 지웠습니다`);
+    assert.ok(Object.keys(storage.values).filter(isKept).length <= left.length + 9);
+    assert.equal((await read(storage)).residents[1].notes.length, 4);
+    // Nothing can be read at all.
+    const none = memory();
+    none.values['v2.head'] = 'torn';
+    assert.equal((await read(none)).mended?.how, 'all');
+  });
+
+  test('두 패널에서 동시에 새 팀을 만들고 이름을 지어도 둘 다 남는다', async () => {
+    const [storage, a, b] = await two();
+    a.village.join('r1', 'new');
+    a.village.rename('t1', '알파');
+    await a.save();
+    b.village.join('r2', 'new');
+    b.village.rename('t1', '베타');
+    await b.save();
+    await a.save(true);
+    for (const data of [await read(storage), a.village.data, b.village.data]) assert.deepEqual(data.residents.map(({ team }) => data.teams[team].name), ['알파', '베타']);
+  });
+
+  test('두 패널이 조금 다른 시각으로 들은 한 가지 일은 하나다', async () => {
+    const [storage, a, b] = await two();
+    const end = T + 3 * HOUR;
+    for (const { village } of [a, b]) village.agent({ ...work('x', 1), state: 'work', outcome: undefined });
+    a.village.roster('x', [{ key: 'x 1', state: 'done', since: end, at: end }]);
+    b.village.agent({ ...work('x', 1, 'failed'), since: end + 5, at: end + 9 });
+    await a.save();
+    await b.save();
+    await a.save(true);
+    for (const { residents: [x] } of [await read(storage), a.village.data]) assert.deepEqual(x.notes.map(({ outcome, count }) => [outcome, count]), [['failed', undefined]]);
   });
 };

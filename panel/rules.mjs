@@ -25,7 +25,10 @@ export const LANTERNS = 100; // strings of lights over everything; from here eve
 const ENDS = LOTS.map(({ at }) => at.at(-1)); // how many notes finish the first lot, the second and so on, whichever they are
 
 // The order of the lots of a village. lots: those that stood or were chosen when the owner chose last.
-export const orderOf = ({ lots = [] }) => [...lots, ...LOTS.map(({ id }) => id).filter((id) => !lots.includes(id))];
+export const orderOf = ({ lots = [] }) => {
+  const all = LOTS.map(({ id }) => id);
+  return [...new Set([...lots.filter((id) => all.includes(id)), ...all])];
+};
 const doneOf = (order) => [...order.map((id, i) => [id, ENDS[i]]), ['lanterns', LANTERNS]]; // what is finished at how many notes
 
 // What the lots look like after n notes: step 0 is still empty, need/done count the fence of the next one, until it is whole.

@@ -40,17 +40,18 @@ export default (test, openPage) => {
   });
 
   test('폴더만 열렸으면 실패한 쪽지는 남기고, 대화가 열렸으면 치운다', async () => {
-    const page = await openPage('demo/index.html', { still: true, before: `window.setTimeout = ((late) => (job, ms) => late(job, ms))(window.setTimeout);${seed({}, { 4: [done(9, { outcome: 'failed' }), done(5)] })}` });
+    const page = await openPage('demo/index.html', { still: true, before: `window.setTimeout = ((late) => (job, ms) => late(job, ms))(window.setTimeout);${seed({}, { 4: [done(9, { outcome: 'failed' }), done(7, { outcome: 'failed', pane: 'p1' }), done(5)] })}` });
     const { open } = await page.evaluate(`import('/demo/fake.mjs').then(() => ({ open: true }))`);
     check(open, '');
     await page.evaluate('window.chat = false');
     await page.press('[data-bot="r4"]');
     await page.until(`document.querySelector('.over + .toast:not([hidden])')`, '치웠다고 알리지 않습니다');
-    check(say((await page.town()).residents[3].notes) === 'failed1', '폴더만 열렸는데 실패를 치웁니다');
+    check(say((await page.town()).residents[3].notes) === 'failed1,failed1p1', '폴더만 열렸는데 실패를 치웁니다');
     await page.evaluate('window.chat = true');
-    await page.press('[data-bot="r4"]');
+    await page.press('[data-tab="notes"]');
+    await page.press('[data-note="r4"] .line.is-failed');
     await sleep(100);
-    check((await page.town()).residents[3].notes.length === 0, '대화가 열렸는데 남깁니다');
+    check(say((await page.town()).residents[3].notes) === 'failed1', '연 대화의 실패만 치우지 않습니다');
     return page;
   });
 
@@ -242,7 +243,9 @@ export default (test, openPage) => {
     const read = village.readBy('r1');
     check(say(read) === 'failed1p21', `읽은 것이 ${say(read)}`);
     const [both] = village.notes('r1');
-    check(both.count === 2 && village.readBy('r1', null).includes(both), '합쳐진 쪽지를 눌러도 치울 수 없습니다');
+    check(both.count === 2 && !village.readBy('r1', null).includes(both), '대화 하나만 열고 여러 대화의 실패를 치웁니다');
+    village.clear('r1', [both]);
+    check(!village.notes('r1').includes(both), '손으로 치울 수 없습니다');
   });
 
   test('작업 폴더의 목록을 받지 못했거나 거기 없으면 대화를 열었다고 하지 않는다', async () => {
@@ -300,5 +303,131 @@ export default (test, openPage) => {
     check(village.greeting().n === 12 && village.greeting().places > 0, '첫날에 알리지 않습니다');
     village.tick(T + 3 * DAY);
     check(village.greeting().n === 12 && village.greeting().places === 0, '며칠 뒤에도 새로 생길 곳을 셉니다');
+  });
+
+  test('패널을 열 때 목록이 먼저 와도, 목록과 알림의 시각이 조금 달라도 실패를 놓치지 않는다', () => {
+    const outcomes = (village) => village.notes('r1').map(({ outcome, count = 1 }) => `${outcome}${count}`).join();
+    // The list says first that something ended, and the event says how.
+    const village = made(['A']);
+    village.roster('A', [{ key: 's', state: 'done', since: T, at: T }]);
+    check(outcomes(village) === '', '전부터 끝나 있던 것이 쪽지가 됩니다');
+    village.agent({ home: 'A', key: 's', pane: 'p', state: 'done', outcome: 'failed', since: T, at: T + 50 });
+    village.agent({ home: 'A', key: 's', pane: 'p', state: 'done', outcome: 'failed', since: T, at: T + 90 });
+    village.roster('A', [{ key: 's', state: 'done', since: T, at: T }]);
+    check(outcomes(village) === 'failed1', `목록이 먼저 왔을 때 ${outcomes(village)}`);
+    // What ended long ago is told again when the panel opens, and is no news.
+    village.roster('A', [{ key: 'old', state: 'done', since: T - 3600000, at: T - 3600000 }]);
+    village.agent({ home: 'A', key: 'old', pane: 'p', state: 'done', outcome: 'failed', since: T - 3600000, at: T });
+    check(outcomes(village) === 'failed1', '오래전 일이 쪽지가 됩니다');
+    for (const apart of [-1500, -5, 5, 1500]) {
+      const other = made(['A']);
+      other.agent({ home: 'A', key: 's', pane: 'p', state: 'work', since: T - 60000, at: T - 60000 });
+      other.roster('A', [{ key: 's', state: 'done', since: T, at: T }]);
+      check(outcomes(other) === 'null1', '끝난 줄 모릅니다');
+      other.agent({ home: 'A', key: 's', pane: 'p', state: 'done', outcome: 'failed', since: T + apart, at: T + 1600 });
+      other.collect(T + 5 * 86400000);
+      check(outcomes(other) === 'failed1', `시각이 ${apart} 다를 때 ${outcomes(other)}`);
+      check(Object.values(other.data.days).map(({ works }) => works?.r1).filter(Boolean).every(({ failed = 0, unknown = 0 }) => failed === 1 && unknown === 0), '그날의 수가 틀립니다');
+    }
+  });
+
+  test('실패와 중단은 그 대화를 열었을 때만 읽은 것이다', () => {
+    const village = made(['A']);
+    for (const [n, outcome, pane] of [[100, 'failed'], [300, 'stopped'], [500, 'done'], [700, 'failed', 'p1'], [900, 'done', 'p2']]) village.agent({ ...work('A', n, outcome), pane });
+    village.agent({ home: 'A', key: 'now', pane: 'p2', state: 'work', since: T, at: T });
+    check(say(village.readBy('r1')) === 'done1,done1p2', `일하는 창문을 누르면 ${say(village.readBy('r1'))}`);
+    check(say(village.readBy('r1', 'p1')) === 'failed1p1', `그 대화를 열면 ${say(village.readBy('r1', 'p1'))}`);
+    check(say(village.readBy('r1', null)) === 'done1', `모르는 대화의 쪽지를 누르면 ${say(village.readBy('r1', null))}`);
+    village.clear('r1', village.notes('r1'));
+    check(!village.notes('r1').length, '손으로 치울 수 없습니다');
+  });
+
+  test('결과를 모르는 일이 한 시간에 마흔 건이 넘어도 하나가 실패였다고 알려지면 수가 늘지 않는다', () => {
+    const village = made(['A']);
+    for (let n = 0; n < 41; n += 1) {
+      village.agent({ home: 'A', key: `k${n}`, pane: 'p', state: 'work', since: T + n * 5000 - 1000, at: T + n * 5000 - 1000 });
+      village.roster('A', [{ key: `k${n}`, state: 'done', since: T + n * 5000, at: T + n * 5000 }]);
+    }
+    village.agent({ home: 'A', key: 'k40', pane: 'p', state: 'done', outcome: 'failed', since: T + 200000, at: T + 200000 });
+    check(say(village.notes('r1').map(({ pane, ...note }) => note)) === 'null40,failed1', `쪽지가 ${say(village.notes('r1'))}`);
+  });
+
+  test('저장된 것의 자료형이 하나씩 틀려도 마을은 열리고 나머지는 그대로다', async () => {
+    const village = made(['A', 'B', 'C']);
+    village.tick(T);
+    for (let n = 1; n < 6; n += 1) village.agent(work('A', n * 2, n % 2 ? 'done' : 'failed', 'p1'));
+    village.letters([{ n: 1, id: 'm1', from: 'A', to: 'B', kind: 'ask', at: T }], T);
+    village.letters([1, 2, 3].map((n) => ({ n, id: `m${n}`, from: n % 2 ? 'A' : 'B', to: n % 2 ? 'B' : 'A', kind: 'ask', at: T + n })), T);
+    village.clear('r1', village.notes('r1').slice(0, 2), T);
+    village.collect(T + 3 * 86400000);
+    village.join('r3', 'new');
+    village.rename('t2', '팀');
+    village.plant(0, 'red', T);
+    village.drop(['day'], T);
+    Object.assign(village.data, { flowers: { red: 2 }, things: { 'sill:r1': 'red' }, mended: { at: T, how: 'some' }, greet: { n: 1, places: 1, day: village.data.day }, shown: 1, lots: ['garden'], missed: [4], moves: ['r1'], paper: { to: '2026-01-01' } });
+    const whole = JSON.parse(JSON.stringify(village.data));
+    const { migrate } = await import('../panel/migrate.mjs');
+    const { lotsOf } = await import('../panel/rules.mjs');
+    const places = [];
+    (function walk(value, path) {
+      if (path.length) places.push(path);
+      if (value && typeof value === 'object' && path.length < 6) for (const name of Object.keys(value)) walk(value[name], [...path, name]);
+    })(whole, []);
+    check(places.length > 200, `${places.length}곳만 봅니다`);
+    const wrongs = [];
+    for (const path of places) if (path[0] !== 'version') for (const wrong of [null, 5, -1.5, 'x', true, [], {}, [null], { a: null }]) {
+      const saved = structuredClone(whole);
+      saved.version = 1;
+      path.slice(0, -1).reduce((at, name) => at[name], saved)[path.at(-1)] = wrong;
+      try {
+        const one = createVillage(migrate(saved));
+        for (const ask of ['people', 'teams', 'talks', 'ties', 'pairs', 'moves', 'paper', 'choices', 'order', 'plots', 'things', 'inHand', 'guests', 'news', 'soon', 'taken', 'greeting', 'homes', 'unnamed']) one[ask]();
+        lotsOf(one.data);
+        one.tick(T + 5 * 86400000);
+        one.agent(work('A', 100, 'failed', 'p1'));
+        one.letters([5, 6].map((n) => ({ n, id: `m${n}`, from: 'A', to: 'B', kind: 'ask', at: T + n })), T + 6);
+        one.collect(T + 9 * 86400000);
+        one.dogGivesBack();
+        one.drop(['day', 'night'], T + 9 * 86400000);
+        one.boardSeen(T + 9 * 86400000);
+        for (const { id } of one.people()) { one.readBy(id); one.reason(id); }
+        if (path[0] !== 'residents' && one.data.residents.length !== 3) wrongs.push(`${path.join('.')}: 봇이 ${one.data.residents.length}`);
+      } catch (error) { wrongs.push(`${path.join('.')} = ${JSON.stringify(wrong)}: ${error.stack.split('\n').slice(0, 2).join(' ')}`); }
+    }
+    check(!wrongs.length, `${wrongs.length}가지로 열리지 않습니다\n    ${wrongs.slice(0, 12).join('\n    ')}`);
+  });
+
+  test('모르는 손님이나 꽃, 모습이 저장되어 있어도 모든 탭이 열린다', async () => {
+    const strange = { residents: NAMES.map((name, i) => ({ id: `r${i + 1}`, home: `home-${i}`, name: i ? name : 5, bot: true, look: i === 1 ? { ...pickAmong(name, traits(name), []), hat: 'zzz', colour: 7 } : i === 2 ? 'x' : pickAmong(name, traits(name), []), spot: 'zzz', team: i === 3 ? 't9' : undefined, notes: [done(5, { outcome: 'zzz' }), 7, { outcome: 'done' }] })),
+      things: { square: 'zzz', 'sill:r1': 'red', 'sill:r9': 'red' }, flowers: { zzz: 2 }, beds: [{ colour: 'zzz', day: 'x' }, { colour: 'red', day: 'x' }], lots: ['zzz'], cleared: 30, guests: { here: [{ id: 'zzz', at: 'zzz', since: 1 }, { id: 'bee', at: 'zzz', since: 1 }], met: { zzz: { n: 1, day: 'x', last: 1, at: 'zzz' }, bee: { n: 2, day: 'x', last: 1, at: 'zzz' } } }, days: { x: 5, '2026-01-01': { works: 3, asks: { x: 1 }, built: ['zzz'], guests: ['zzz'], knocked: ['r9'], placed: { what: 'zzz', place: 'zzz' } } }, paper: { to: '2025-12-01' }, taken: { at: Date.now(), notes: [['r1', [done(5)]], ['zzz', []]] } };
+    const page = await openPage('demo/index.html', { still: true, before: seed(strange) });
+    for (const tab of ['village', 'notes', 'mail']) { await page.press(`[data-tab="${tab}"]`); await sleep(50); }
+    await page.press('[data-tab="village"]');
+    await page.press('[data-spot="board"]');
+    await page.press('[data-open="album"]');
+    check((await page.town()).residents.length === 6, '봇이 줄었습니다');
+    return page;
+  });
+
+  test('일부를 읽지 못한 마을은 하루 동안 한 줄로 알린다', async () => {
+    for (const [language, width] of [['ko', 350], ['en', 219]]) {
+      const page = await openPage('demo/index.html', { language, width, still: true, before: seed({ mended: { at: Date.now(), how: 'some' }, residents: 5 }) });
+      check((await page.text('.troubles')).includes(language === 'ko' ? '일부를 읽지 못했습니다' : 'couldn’t be read'), '알리지 않습니다');
+      await page.noSideScroll('알림');
+      await page.shot(`mended-${width}`);
+      check(!page.problems.length, page.problems.join());
+      await page.close();
+    }
+    const page = await openPage('demo/index.html', { still: true, before: seed({ mended: { at: Date.now() - 25 * 60 * MIN, how: 'some' } }) });
+    check(await page.evaluate(`!document.querySelector('.troubles').textContent`), '다음 날에도 알립니다');
+    return page;
+  });
+
+  test('봇 폴더의 위 폴더는 어떻게 적어도 봇의 집이 아니다', async () => {
+    const { default: activate } = await import('../worker/worker.mjs');
+    const asks = {};
+    const paths = ['C:/u/.orca/bots/..//', 'C:/u/.orca/bots/.//', 'C:\\u\\.orca\\bots\\..\\\\', '/u/.orca/bots/..', '/u/.orca/bots/bot-1//', '/u/.orca/bots/..bot'];
+    activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async () => ({ workspaces: paths.map((path, i) => ({ id: `${i}`, name: 'n', path })) }) } }, async () => '{}');
+    check((await asks.places()).places.map(({ bot }) => Number(bot)).join('') === '000011', '봇의 집을 잘못 압니다');
   });
 };

@@ -2,9 +2,9 @@
 // A source of statuses (see sources/) calls agent, roster, place and gone, and letters if it knows what bots send each other.
 // This finds out what is new and tells every new thing once as a fact. What the town makes of it is in rules.mjs.
 // Whatever only answers a question changes nothing in data, so a page may ask as often as it likes.
-import { pickAmong, traits } from './art/pick.mjs';
+import { CHOICES, pickAmong, traits } from './art/pick.mjs';
 import { isFlower, plant, plotsOf, put, take } from './garden.mjs';
-import { drop, FLOWER } from './guests.mjs';
+import { drop, FLOWER, GUEST_IDS } from './guests.mjs';
 import { choicesOf, choose, dayOf, finished, happen, lotsOf, orderOf, paperOf, shownOf } from './rules.mjs';
 import { groupsOf, pairOf } from './teams.mjs';
 import { t } from './words.mjs';
@@ -33,7 +33,11 @@ function markOf(...words) {
 const marksOf = ({ works }) => (works ?? []).map(([mark]) => mark);
 // A note about the works that are not among these marks, or null when none is left.
 function without(note, marks) {
-  if (!isWhole(note)) return note;
+  if (!isWhole(note)) { // of so many only the last ones are known
+    const works = (note.works ?? []).filter(([mark]) => !marks.has(mark));
+    const gone = (note.works ?? []).length - works.length;
+    return gone ? { ...note, at: works.at(-1)?.[1] ?? note.at, count: note.count - gone, works } : note;
+  }
   const works = note.works.filter(([mark]) => !marks.has(mark));
   if (works.length === note.works.length) return note;
   if (!works.length) return null;
@@ -230,7 +234,9 @@ export function createVillage(data = emptyVillage()) {
   function finish({ home, key, state, since, at: reported, outcome = null, pane }, listed) {
     const before = data.seen[key];
     const done = state === 'done';
-    const mark = markOf(key, since ?? reported);
+    // A list and an event can tell a little different times of one work.
+    const isSameWork = done && before?.done && since != null && Math.abs(since - before.since) <= SLACK;
+    const mark = markOf(key, isSameWork ? before.since : since ?? reported);
     const { notes } = at(home);
     const unsure = done && outcome && outcome !== 'superseded' && (again || before?.done) && notes.find((note) => !note.outcome && marksOf(note).includes(mark));
     const unread = done && outcome && outcome !== 'superseded' && data.put?.includes(`${mark}?`);
@@ -251,10 +257,11 @@ export function createVillage(data = emptyVillage()) {
       return;
     }
     if (again && (done ? isPut(mark) || notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
-    const isNew = before
+    // At the start a list can come before the event that tells how the work ended: then nothing was made of it yet.
+    const isNew = before && !(isSameWork && before.listed && !listed)
       ? !before.done || (since !== null && since > before.at + SLACK)
       : !listed && since !== null && reported - since < FRESH;
-    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0) };
+    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(done && since != null && { since: isSameWork ? before.since : since }), ...(done && listed && (!before || before.listed) && { listed: true }) };
     const keys = Object.keys(data.seen);
     if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
     if (!done || !isNew || outcome === 'superseded') return;
@@ -269,6 +276,21 @@ export function createVillage(data = emptyVillage()) {
 
   // From a village of an earlier version.
   function complete() {
+    // Nothing can be drawn that nobody knows.
+    const isGuest = (id) => GUEST_IDS.includes(id);
+    for (const [place, what] of Object.entries(data.things ?? {})) if (!isFlower(what) && !isGuest(what)) delete data.things[place];
+    for (const colour of Object.keys(data.flowers ?? {})) if (!isFlower(colour)) delete data.flowers[colour];
+    if (data.beds) data.beds = data.beds.map((bed) => (bed && isFlower(bed.colour) ? bed : null));
+    if (data.guests) {
+      for (const id of Object.keys(data.guests.met)) if (!isGuest(id)) delete data.guests.met[id];
+      data.guests.here = data.guests.here.filter(({ id }) => data.guests.met[id]);
+    }
+    for (const one of data.residents) {
+      const wrong = one.look ? Object.keys(CHOICES).filter((part) => one.look[part] !== undefined && !CHOICES[part].includes(one.look[part])) : null;
+      if (wrong?.length === 0) continue;
+      const look = firstLook(one.name ?? one.id, {}, looksBeside(one).filter(Boolean));
+      if (!wrong) one.look = look; else for (const part of wrong) one.look[part] = look[part];
+    }
     for (const { id, notes } of data.residents) for (const [i, note] of notes.entries()) {
       if (note.works) continue;
       const one = note.n ? note : numbered(note);
@@ -386,7 +408,9 @@ export function createVillage(data = emptyVillage()) {
     join(id, team) {
       if (team) who(id).team = team === 'new' ? newTeam() : team;
       else delete who(id).team;
+      const now = who(id).team;
       settle();
+      return now;
     },
     rename(team, name) {
       if (name) keepTeam(team).name = name;
@@ -548,8 +572,8 @@ export function createVillage(data = emptyVillage()) {
     // The notes that are read when a chat is opened. pane: as for the press, undefined when a window was pressed.
     readBy(id, pane) {
       const opened = pane === undefined ? this.doorOf(id).pane : pane;
-      // One about works of several chats is not read with the chat of one of them, unless it was pressed itself.
-      return who(id).notes.filter((note) => (note.pane ?? null) === opened ? pane !== undefined || !note.mixed || !spoiled(note.outcome) : pane === undefined && !note.pane && !(note.mixed && spoiled(note.outcome)));
+      // What failed is only read in its own chat. When nobody knows which one that was, the owner puts the note away.
+      return who(id).notes.filter((note) => (note.pane ? note.pane === opened : !spoiled(note.outcome) && (pane === undefined || opened === null)));
     },
     // What is new since the last look at the board.
     news: (time = Date.now()) => ({

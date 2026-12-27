@@ -9,7 +9,7 @@ const STAND_IN = (more = '') => `{
   window.running = JSON.parse(localStorage.getItem('running') ?? '{}');
   window.orca = {
     on(event, handler) { on[event] = handler; if (event === 'workspace.changed') handler({ context: window.context ?? null }); },
-    storage: { get: async (key) => store(key), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key) },
+    storage: { get: async (key) => store(key), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key), keys: async () => Object.keys(localStorage) },
     host: { async call(method, { workspaceId }) {
       asked.push(method + ' ' + workspaceId);
       if (!running[workspaceId]) throw Object.assign(new Error('no workspace has this id'), { code: 'action_failed' });

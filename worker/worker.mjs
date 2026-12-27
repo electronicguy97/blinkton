@@ -11,7 +11,7 @@ import { findOrca } from './command.mjs';
 import { chatIn, createLetters, openChat } from './letters.mjs';
 import { traitsIn } from './soul.mjs';
 
-const BOT_HOME = /[\\/]\.orca[\\/]bots[\\/](?!\.\.?[\\/]?$)[^\\/]+[\\/]*$/i; // on any computer Orca is connected to
+const BOT_HOME = /[\\/]\.orca[\\/]bots[\\/](?!\.\.?[\\/]*$)[^\\/]+[\\/]*$/i; // on any computer Orca is connected to
 
 // Orca starts a worker in its own folder, and there Windows takes Orca.exe, the app, for the orca command.
 const HERE = fileURLToPath(new URL('.', import.meta.url));

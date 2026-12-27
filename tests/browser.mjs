@@ -47,7 +47,7 @@ export async function openBrowser(baseUrl, shotDir) {
   };
 
   // The village as it is saved. The panel saves a moment after things change, so this waits until it has stopped saving.
-  const TOWN = `window.townStore = async () => (await import('/panel/store.mjs')).openStore({ get: async (key) => JSON.parse(localStorage.getItem(key)), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key) });
+  const TOWN = `window.townStore = async () => (await import('/panel/store.mjs')).openStore({ get: async (key) => JSON.parse(localStorage.getItem(key)), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key), keys: async () => Object.keys(localStorage) });
     window.town = async () => {
       for (let last = localStorage['v2.head'], since = Date.now(); Date.now() - since < 2000;) {
         await new Promise((done) => { (window.realTimeout ?? setTimeout)(done, 40); });

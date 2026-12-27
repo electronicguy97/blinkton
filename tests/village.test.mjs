@@ -172,7 +172,7 @@ export default (test, openPage) => {
 
   test('상태를 다 묻기 전에는 아무도 밖에 없다', async () => {
     const page = await openPage('tests/statuses.html', { still: true, before: `localStorage.setItem('village', JSON.stringify({ version: 1, next: 2, seen: {}, cleared: 9, residents: [{ id: 'r1', home: 'h', name: '대장', look: null, notes: [] }] }));
-      window.orca = { on() {}, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key) },
+      window.orca = { on() {}, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key), keys: async () => Object.keys(localStorage) },
       host: { call: () => new Promise((done) => { window.answer = () => done({ agents: [] }); }) } };`.replace('look: null', `look: ${JSON.stringify(createVillageLook())}`) });
     await page.until('!!window.answer', '묻지 않습니다');
     check(await outside(page) === '', '무엇을 하는지 모르는 봇이 나와 있습니다');
