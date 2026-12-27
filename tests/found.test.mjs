@@ -1,6 +1,6 @@
 // What two reviewers of 0.2 could break.
 import { check, sleep } from './browser.mjs';
-import { pickAmong, traits } from '../panel/art/pick.mjs';
+import { CHOICES, pickAmong, traits } from '../panel/art/pick.mjs';
 import { FLOWER } from '../panel/guests.mjs';
 import { createOutings } from '../panel/outings.mjs';
 import { dayOf } from '../panel/rules.mjs';
@@ -492,13 +492,26 @@ export default (test, openPage) => {
     }
   });
 
+  test('시각 없이 끝났다던 일이 무엇이었는지 안 뒤, 바로 이어 끝난 다음 일은 다른 일이다', () => {
+    const village = made(['A']);
+    const event = (state, since, at, more) => village.agent({ home: 'A', key: 's', pane: 'p', state, since, at, ...more });
+    event('work', T - 10000, T - 10000);
+    village.roster('A', [{ key: 's', state: 'done', since: null, at: T }]);
+    event('done', T - 3000, T + 100, { outcome: 'done' });
+    village.clear('r1', village.notes('r1'));
+    event('done', T + 10000, T + 10000, { outcome: 'failed' });
+    check(say(village.notes('r1')) === 'failed1p', `쪽지가 ${say(village.notes('r1'))}`);
+    village.clear('r1', village.notes('r1'));
+    check(village.data.cleared === 2, `치운 수가 ${village.data.cleared}`);
+  });
+
   test('모습의 칸이 빠졌어도 그릴 수 있다', async () => {
     const { drawBot } = await import('../panel/art/villager.mjs');
     const { drawHead, drawWindow } = await import('../panel/art/windows.mjs');
-    const whole = pickAmong('A', traits('A'), []);
-    for (const look of [{}, ...Object.keys(whole).map((part) => { const { [part]: _, ...rest } = whole; return rest; })]) {
+    const { draw } = await import('../panel/art/draw.mjs');
+    for (const role of CHOICES.role) for (const whole of [{ ...pickAmong('A', traits('A'), []), role }]) for (const look of [{}, ...Object.keys(whole).map((part) => { const { [part]: _, ...rest } = whole; return rest; })]) {
       const [{ look: mended }] = createVillage({ version: 2, next: 2, seen: {}, cleared: 0, residents: [{ id: 'r1', home: 'A', name: 'A', look, notes: [] }] }).people();
-      drawBot(mended, 'day'); drawHead(mended);
+      drawBot(mended, 'day'); drawHead(mended); draw(mended);
       for (const state of ['work', 'wait', 'rest']) drawWindow(mended, state, 0);
     }
   });
@@ -512,5 +525,56 @@ export default (test, openPage) => {
       village.collect(T + 3 * 86400000);
       check(say(village.notes('r1')) === `${outcome}1p`, `${late}ms 뒤 쪽지가 ${say(village.notes('r1'))}`);
     }
+  });
+
+  test('두 일의 시작, 목록, 결과가 어떤 차례와 시각으로 와도 실패와 중단은 사흘 뒤에도 한 장씩 남는다', async () => {
+    const { logged } = await import('../panel/log.mjs');
+    const wrongs = [];
+    let ways = 0;
+    // The first work ends at T, the second one begins and ends after it. Of both the event comes, and a list may.
+    for (const gap of [100, 3000, 15000]) for (const [first, second] of [['failed', 'done'], ['done', 'failed'], ['failed', 'stopped'], ['stopped', 'failed']]) {
+      const [began, ended] = [T + gap, T + gap + 5000];
+      const event = (state, since, at, more) => ({ kind: 'agent', at, event: { home: 'A', key: 's', pane: state === 'done' ? more.pane : 'p1', state, since, at, ...more } });
+      const list = (state, since, at) => ({ kind: 'roster', at, event: { key: 's', state, since, at: since ?? at } });
+      for (const start of [true, false]) for (const next of [true, false]) for (const lists of [[], [1], [2], [3], [1, 3], [2, 3]]) for (const noTime of ['', 'first list', 'second list', 'first event', 'second event']) for (const late of [0, gap + 60]) {
+        if (!start && !lists.includes(1) && late) continue; // nothing tells that there was a first one before the second began
+        if (late && !next && !lists.includes(2)) continue; // it is not late when nobody knows of the next one
+        if (noTime === 'first event' && (late || (!start && !lists.includes(1)))) continue; // nobody can say which one it is about, or whether it is old
+        if (!next && noTime.startsWith('second') && gap < 15000) continue; // and here neither
+        if (!next && noTime.startsWith('first') && gap < 3000) continue;
+        if (!next && noTime.startsWith('second')) continue;
+        const all = [
+          start && event('work', T - 60000, T - 60000),
+          lists.includes(1) && list('done', noTime === 'first list' ? null : T, T + 20),
+          { ...event('done', noTime === 'first event' ? null : T, T + 40 + late, { outcome: first, pane: 'p1' }) },
+          next && event('work', began, began + 5),
+          lists.includes(2) && list('work', began, began + 10),
+          lists.includes(3) && list('done', noTime === 'second list' ? null : ended, ended + 20),
+          event('done', noTime === 'second event' ? null : ended, ended + 40, { outcome: second, pane: 'p2' }),
+        ].filter(Boolean).sort((a, b) => a.at - b.at);
+        for (const twice of [false, true, 'lists here', 'events here']) {
+          let village = made(['A']);
+          const tell = (to, those) => { for (const { kind, event: one } of those) if (kind === 'agent') to.agent(one); else to.roster('A', [one]); };
+          if (typeof twice === 'boolean') tell(village, all.flatMap((one) => (twice ? [one, one] : [one])));
+          else { // two panels: one heard no results, and both take over what the other one saved
+            const [some, whole] = [1, 2].map(() => logged(createVillage(structuredClone(village.data))));
+            tell(some, all.filter(({ kind, event: { state } }) => kind === 'roster' || state !== 'done'));
+            tell(whole, all);
+            const [first, last] = twice === 'lists here' ? [some, whole] : [whole, some];
+            first.wrote(first.mark(), 1);
+            last.adopt(structuredClone(first.data), [1]);
+            first.adopt(structuredClone(last.data), [2, 1]);
+            village = first;
+          }
+          village.collect(T + 3 * 86400000);
+          const want = [first, second].filter((outcome) => outcome !== 'done').sort().join();
+          const got = village.notes('r1').flatMap(({ outcome, count = 1 }) => Array(count).fill(String(outcome))).sort().join();
+          ways += 1;
+          if (got !== want) wrongs.push(`${got || '없음'} (바란 것 ${want}): ${JSON.stringify({ gap, start, next, lists, noTime, late, twice })}`);
+          else if (typeof twice === 'boolean' && village.data.cleared !== 2 - want.split(',').length && village.data.cleared !== 1) wrongs.push(`치운 수 ${village.data.cleared}: ${JSON.stringify({ gap, first, second, start, next, lists, noTime, late, twice })}`);
+        }
+      }
+    }
+    check(ways > 1000 && !wrongs.length, `${ways}가지 가운데 ${wrongs.length}가지가 틀립니다\n    ${wrongs.slice(0, 14).join('\n    ')}`);
   });
 };

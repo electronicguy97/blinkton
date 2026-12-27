@@ -9,7 +9,7 @@ import { choicesOf, choose, dayOf, finished, happen, lotsOf, orderOf, paperOf, s
 import { groupsOf, pairOf } from './teams.mjs';
 import { t } from './words.mjs';
 
-const NEEDED = ['colour', 'second', 'head', 'eyeColour', 'wall', 'lamp']; // nobody can be drawn without these
+const NEEDED = ['colour', 'second', 'head', 'eyeColour', 'wall', 'lamp', 'role']; // nobody can be drawn without these
 const FRESH = 60000; // an agent first met when done has only just finished if it ended within this
 const SLACK = 2000; // the clocks of a list and of an event differ a little
 const STRETCH = 60 * 60000; // works that end within this of the first share a note
@@ -236,60 +236,83 @@ export function createVillage(data = emptyVillage()) {
     else resident.helped = both(resident.helped, [id]);
   }
 
+  // What is known of the last work of an agent that ended, or null: { since: when, mark, vague: only when that was heard,
+  // began: when it began, listed: a list told it first and there is no note, unknown: nobody told how it ended }.
+  function endOf(before, key, blank) {
+    if (!before) return null;
+    const { since, mark, vague, listed, unknown, began } = before;
+    if (since !== undefined) return { since, mark: mark ?? markOf(key, since), vague, listed, unknown, ...(before.done && { began }) };
+    if (!before.done) return null;
+    // A village of 0.1 kept no more than the time, and its notes have marks of their own.
+    const own = blank.flatMap(({ works }) => works).find(([, time]) => time === before.at)?.[0];
+    return { since: before.at, mark: own ?? markOf(key, before.at), unknown: Boolean(own) };
+  }
+  // Whether what is told now is about that work. since: null when no time is told.
+  function isAbout(end, since, reported) {
+    if (!end) return false;
+    if (since == null) return reported - end.since < FRESH && reported >= end.since - SLACK;
+    if (since < end.began) return false;
+    if (end.vague) return since <= end.since + SLACK && end.since - since < FRESH; // it had ended when it was heard of
+    return Math.abs(since - end.since) <= SLACK;
+  }
+
   // One finished work counts once, however often it is reported and even when the village was closed meanwhile.
   // since: when the agent entered this state, null when not told. at: when that was reported.
   function finish({ home, key, state, since, at: reported, outcome = null, pane }, listed) {
     const before = data.seen[key];
-    const done = state === 'done';
-    // A list and an event can tell a little different times of one work.
-    const ended = before?.since ?? before?.at;
-    // It may be told only after the next work of the same agent began.
-    const isSameWork = done && (before?.done ? (since == null ? reported - ended < FRESH : Math.abs(since - ended) <= (before.vague ? FRESH : SLACK)) : since != null && since < before?.began && Math.abs(since - before.since) <= SLACK);
-    const isLate = isSameWork && !before.done;
     const { notes } = at(home);
     const blank = notes.filter((note) => !note.outcome);
-    // Notes of 0.1 have marks of their own.
-    const old = isSameWork && before.since === undefined && blank.flatMap(({ works }) => works).find(([, time]) => time === before.at)?.[0];
-    const mark = isSameWork ? before.mark ?? (old || markOf(key, ended)) : markOf(key, since ?? (listed && before ? `after ${before.at}` : reported));
-    const isKnown = done && outcome && outcome !== 'superseded' && (again || before?.done || isLate);
-    const unsure = isKnown && (blank.find((note) => marksOf(note).includes(mark)) ??
-      (isSameWork && before.unknown && blank.find((note) => !isWhole(note) && note.from <= ended && ended <= note.at))); // one of so many that its mark is gone
-    const unread = done && outcome && outcome !== 'superseded' && data.put?.includes(`${mark}?`);
-    if (unsure || unread) { // a list told that it ended, and now it is known how
-      const told = unsure?.works.find(([one]) => one === mark)?.[1] ?? ended;
-      if (before) { delete before.unknown; delete before.listed; }
-      if (unsure) {
-        const left = marksOf(unsure).includes(mark) ? without(unsure, new Set([mark])) : { ...unsure, count: unsure.count - 1 };
-        notes.splice(notes.indexOf(unsure), 1, ...(left ? [{ ...left, ...numbered({}) }] : []));
-      }
-      if (unread) data.put = data.put.map((one) => (one === `${mark}?` ? mark : one));
-      if (!unread && !unsure.counted) write(at(home), outcome, reported, pane, mark);
-      else if (unsure || spoiled(outcome)) { // put away and counted already, but nobody has read what went wrong
-        notes.push(numbered({ outcome, at: reported, ...(pane && { pane }), counted: true, works: [[mark, reported, ...(pane ? [pane] : [])]] }));
-        notes.sort((a, b) => a.at - b.at);
-        while (notes.length > SILL) crowd(at(home));
-      }
-      happen(data, { type: 'work.known', bot: at(home).id, outcome, at: [told, since, reported].filter(Boolean) });
+    const end = endOf(before, key, blank);
+    const keep = (seen, { since, mark, vague, listed, unknown } = {}) => {
+      data.seen[key] = { ...seen, at: Math.max(reported, before?.at ?? 0), ...(since != null && { since, ...(mark !== markOf(key, since) && { mark }), ...(vague && { vague }), ...(listed && { listed }), ...(unknown && { unknown }) }) };
+      const keys = Object.keys(data.seen);
+      if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
+    };
+    if (state !== 'done') {
+      if (!(again && before?.at > reported)) keep({ done: false, ...(since != null && { began: since }) }, end ?? {});
       return;
     }
-    if (again && (done ? isPut(mark) || notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
-    if (isLate) {
-      if (before.listed && spoiled(outcome) && !isPut(mark)) {
-        delete before.listed;
-        write(at(home), outcome, reported, pane, mark);
-        happen(data, { type: 'work.ended', bot: at(home).id, outcome, at: reported });
+    const isLate = Boolean(before) && !before.done && since != null && since < before.began; // the next work of the agent began already
+    const isSame = (before?.done || isLate) && isAbout(end, since, reported); // otherwise it is the work the agent is at
+    const mark = isSame ? end.mark : markOf(key, since ?? (listed && before ? `after ${before.at}` : reported));
+    const run = { done: isLate ? before.done : true, ...(before?.began !== undefined && { began: before.began }) };
+    const told = { since: isSame && (since == null || !end.vague) ? end.since : since ?? reported, mark, vague: since == null && (!isSame || end.vague) };
+
+    // A list told that it ended, and now it is known how.
+    if (outcome && outcome !== 'superseded') {
+      const unsure = blank.find((note) => marksOf(note).includes(mark)) ??
+        (isSame && end.unknown && blank.find((note) => !isWhole(note) && note.from <= end.since && end.since <= note.at)); // one of so many that its mark is gone
+      const unread = data.put?.includes(`${mark}?`);
+      if (unsure || unread) {
+        const when = unsure?.works.find(([one]) => one === mark)?.[1] ?? end?.since;
+        if (isSame) keep(run, told);
+        if (unsure) {
+          const left = marksOf(unsure).includes(mark) ? without(unsure, new Set([mark])) : { ...unsure, count: unsure.count - 1 };
+          notes.splice(notes.indexOf(unsure), 1, ...(left ? [{ ...left, ...numbered({}) }] : []));
+        }
+        if (unread) data.put = data.put.map((one) => (one === `${mark}?` ? mark : one));
+        if (!unread && !unsure.counted) write(at(home), outcome, reported, pane, mark);
+        else if (unsure || spoiled(outcome)) { // put away and counted already, but nobody has read what went wrong
+          notes.push(numbered({ outcome, at: reported, ...(pane && { pane }), counted: true, works: [[mark, reported, ...(pane ? [pane] : [])]] }));
+          notes.sort((a, b) => a.at - b.at);
+          while (notes.length > SILL) crowd(at(home));
+        }
+        happen(data, { type: 'work.known', bot: at(home).id, outcome, at: [when, since, reported].filter(Boolean) });
+        return;
       }
-      return;
     }
-    // At the start a list can come before the event that tells how the work ended: then nothing was made of it yet.
-    const isNew = before && !(isSameWork && before.listed && !listed)
-      ? !before.done || (since !== null && since > before.at + SLACK)
-      : !listed && (isSameWork ? ended : since) != null && reported - (isSameWork ? ended : since) < FRESH;
-    const { listed: wasListed, unknown: wasUnknown } = before ?? {};
-    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(!done && since != null && { began: since }), ...(done && (since == null ? !isSameWork || before.vague : isSameWork && before.vague) && { vague: true }), ...(!done && before && { since: ended, ...(before.mark && { mark: before.mark }), ...(wasListed && { listed: true }), ...(wasUnknown && { unknown: true }) }), ...(done && { since: isSameWork ? ended : since ?? reported }), ...(done && (since == null || old || (isSameWork && before.mark)) && { mark }), ...(done && !outcome && (isNew || (before?.done && wasUnknown)) && { unknown: true }), ...(done && listed && (!before || (before.done && wasListed)) && { listed: true }) };
-    const keys = Object.keys(data.seen);
-    if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
-    if (!done || !isNew || outcome === 'superseded') return;
+    if (again && (isPut(mark) || notes.some((note) => marksOf(note).includes(mark)))) return; // the other panel heard it too
+    const isFresh = !listed && reported - (since ?? end?.since ?? -Infinity) < FRESH;
+    // Told only after the next one ended, or by another panel. It counts when nothing is known of it.
+    const isOlder = !isSame && before?.done && (since ?? reported) < end.since;
+    let isNew;
+    if (isSame) isNew = Boolean(end.listed) && isFresh; // at the start a list can come before the event, and nothing was made of it yet
+    else if (!before) isNew = since != null && isFresh;
+    else if (isLate || isOlder) isNew = isFresh && !isPut(mark) && !notes.some((note) => marksOf(note).includes(mark));
+    else isNew = !before.done || (since != null && since > before.at + SLACK);
+    // An older one that is told once more changes nothing.
+    if (!isOlder && (isSame || isNew || !before)) keep(run, { ...told, listed: listed && (!before || (isSame && end.listed)), unknown: !outcome && (isNew || (isSame && end.unknown)) });
+    if (!isNew || outcome === 'superseded') return;
     write(at(home), outcome, reported, pane, mark);
     happen(data, { type: 'work.ended', bot: at(home).id, outcome: outcome ?? 'unknown', at: reported });
   }
@@ -311,7 +334,7 @@ export function createVillage(data = emptyVillage()) {
       data.guests.here = data.guests.here.filter(({ id }) => data.guests.met[id]);
     }
     for (const one of data.residents) {
-      const wrong = one.look ? Object.keys(CHOICES).filter((part) => (one.look[part] !== undefined ? !CHOICES[part].includes(one.look[part]) : NEEDED.includes(part))) : null;
+      const wrong = one.look ? Object.keys(CHOICES).filter((part) => (one.look[part] !== undefined ? !CHOICES[part].includes(one.look[part]) : NEEDED.includes(part))).concat(Number.isSafeInteger(one.look.seed) ? [] : 'seed') : null;
       if (wrong?.length === 0) continue;
       const look = firstLook(one.name ?? one.id, {}, looksBeside(one).filter(Boolean));
       if (!wrong) one.look = look; else for (const part of wrong) one.look[part] = look[part];
