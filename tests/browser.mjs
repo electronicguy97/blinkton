@@ -56,7 +56,7 @@ export async function openBrowser(baseUrl, shotDir) {
       return (await townStore()).data;
     };`;
 
-  async function openPage(file = 'demo/index.html', { width = 350, height = 800, still = false, before = '', language = 'ko' } = {}) {
+  async function openPage(file = 'demo/index.html', { width = 350, height = 800, still = false, before = '', language = 'ko', hour = 12 } = {}) {
     const { browserContextId } = await send('Target.createBrowserContext');
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
     const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
@@ -80,6 +80,8 @@ export async function openBrowser(baseUrl, shotDir) {
       ...(still ? [cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })] : [])]);
     if (language) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.language ??= '"${language}"'; } catch { /* about:blank keeps nothing */ }` });
     await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TOWN });
+    // It is always noon, unless a test asks for its own hour: at night nobody is outside.
+    if (hour !== null) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `Date.prototype.getHours = () => ${hour};` });
     if (before) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: before });
 
     async function evaluate(expression) {

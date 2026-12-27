@@ -1,0 +1,125 @@
+// What the square and the places lead to: the board with what is built next, the paper about the days before, and a card
+// for every place.
+import { PAPER } from '../art/icons.mjs';
+import { drawCovered, drawPlace, PLACE_H, PLACE_W } from '../art/road.mjs';
+import { drawLot, LOT_H, LOT_W } from '../art/town.mjs';
+import { button, el, face, icon, paint, title, top } from '../parts.mjs';
+import { LANTERNS, plan } from '../rules.mjs';
+import { t } from '../words.mjs';
+import { goal } from './notes.mjs';
+
+const date = (day) => { const [year, month, n] = day.split('-').map(Number); return new Date(year, month - 1, n); };
+const dated = ({ from, to }) => (from === to ? t.newsDay(date(to)) : t.newsSpan(t.day(date(from)), t.day(date(to))));
+
+const hasNotes = ({ people }) => people.some(({ away, note }) => !away && note);
+
+// How far the fence of the next lot is.
+function progress(lot) {
+  const says = el('div');
+  const meter = el('div', 'meter');
+  const bar = el('i');
+  bar.style.width = `${lot.done / lot.need * 100}%`;
+  meter.append(bar);
+  says.append(el('p', '', lot.covered ? t.opensNext : t.toGo(lot.need - lot.done)), ...(lot.covered ? [] : [meter]));
+  return says;
+}
+
+export function board(ui) {
+  function works(lot, state) {
+    const node = el('div', 'next');
+    if (lot) {
+      const says = progress(lot);
+      says.prepend(el('h2', '', t.places[lot.id]));
+      node.append(paint(lot.covered ? drawCovered(state.hour) : drawPlace(lot, state.hour, false, 0), PLACE_W, PLACE_H), says);
+    } else node.append(el('p', '', state.grown < LANTERNS ? goal(state) : t.allBuilt));
+    if (hasNotes(state)) node.append(button('keep', t.goNotes, () => ui.go('notes')));
+    return node;
+  }
+
+  function newsRow(paper) {
+    const row = button('row news', undefined, () => { ui.on.paperRead(paper); ui.open(news); });
+    row.disabled = !paper;
+    const what = el('span', 'what', t.news);
+    what.append(el('small', '', !paper ? t.newsFirst : paper.fresh ? t.newsNew : dated(paper)));
+    row.append(icon(PAPER), what);
+    if (paper) row.append(el('span', 'go', '›'));
+    return row;
+  }
+
+  return {
+    className: 'list',
+    blocks(state) {
+      const { hour, cleared, grown, lots, paper } = state;
+      const lot = lots.find(({ next }) => next);
+      return [
+        ['top', null, () => top(t.board, ui.back)],
+        ['works', null, () => title(t.works)],
+        ['next', [lot, cleared, grown, hour, hasNotes(state)], () => works(lot, state)],
+        ['news', paper, () => newsRow(paper)],
+        ...(cleared ? [['cleared', cleared, () => el('p', 'soft pad', t.cleared(cleared))]] : []),
+      ];
+    },
+  };
+}
+
+// A place of the village: who rests there, or what it still takes.
+export function placeCard(ui, id) {
+  const find = ({ lots }) => lots.find((lot) => lot.id === id && (lot.full || lot.next));
+  return {
+    className: 'card',
+    about: (state) => Boolean(find(state)),
+    blocks(state) {
+      const lot = find(state);
+      const guests = state.people.filter((bot) => state.out.get(bot.id)?.place === id);
+      return [
+        ['name', null, () => el('h2', '', t.places[id])],
+        ...(lot.next ? [
+          ['progress', [lot], () => progress(lot)],
+          ...(!lot.covered && hasNotes(state) ? [['notes', null, () => button('keep wide', t.goNotes, () => ui.go('notes'))]] : []),
+        ] : guests.length ? guests.map((bot) => [`bot ${bot.id}`, [bot.name, bot.look], () => {
+          const row = button('row', undefined, () => ui.on.visit(bot.id));
+          row.append(face(bot.look), el('span', 'what', bot.name), el('span', 'go', '›'));
+          return row;
+        }]) : [['nobody', null, () => el('p', 'soft', t.nobodyHere)]]),
+        ['close', null, () => button('wide', t.close, ui.closeCard)],
+      ];
+    },
+    after() { ui.root.querySelector('.card').setAttribute('aria-label', t.places[id]); },
+  };
+}
+
+// The paper: numbers only, and no sentence about nothing.
+export function news(ui) {
+  function page({ from, to, cleared, built, pair, worked, knocked }, by) {
+    const node = el('article', 'gazette');
+    const lot = built.at(-1);
+    const said = (id) => t.lots[id] ?? t.lanterns;
+    node.append(el('h2', '', t.news), el('p', 'date', dated({ from, to })));
+    if (t.lots[lot]) {
+      const print = el('div', 'print');
+      const whole = plan(LANTERNS).find(({ id }) => id === lot);
+      print.append(paint(drawLot(whole, 'day'), LOT_W, LOT_H));
+      node.append(print);
+    }
+    if (lot) node.append(el('h3', '', t.newsHead[lot]));
+    const lines = [
+      cleared && (lot ? t.newsBuilt(cleared, built.map(said).join(', ')) : t.newsCleared(cleared)),
+      pair && t.newsPair(pair.asks, `${by.get(pair.a).name} · ${by.get(pair.b).name}`),
+      worked && knocked ? t.newsBoth(worked, knocked) : (worked && t.newsWorked(worked)) || (knocked && t.newsKnocked(knocked)),
+    ];
+    node.append(...lines.filter(Boolean).map((line) => el('p', '', line)));
+    return node;
+  }
+  return {
+    className: 'list',
+    about: ({ paper }) => Boolean(paper),
+    blocks({ paper, people }) {
+      const by = new Map(people.map((bot) => [bot.id, bot]));
+      return [
+        ['top', null, () => top(t.board, ui.back)],
+        ['paper', [paper, paper.pair && [by.get(paper.pair.a).name, by.get(paper.pair.b).name]], () => page(paper, by)],
+        ['foot', null, () => el('p', 'soft pad', t.newsFoot)],
+      ];
+    },
+  };
+}

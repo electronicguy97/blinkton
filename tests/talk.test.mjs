@@ -175,7 +175,7 @@ export default (test, openPage) => {
     made.tick();
     made.clear('r1', [...made.notes('r1')]);
     const built = () => Object.values(made.data.days).at(-1).built.join();
-    check(built() === 'garden' && shownOf(made.data) === 3 && made.data.cleared === 8, `한 번에 여럿 생깁니다: ${built()}`);
+    check(built() === 'garden' && shownOf(made.data) === 7 && made.data.cleared === 8, `한 번에 여럿 생깁니다: ${built()}`);
     made.tick();
     check(built() === 'garden', '같은 날 볼 때마다 새로 생깁니다');
     made.tick(Date.now() + DAY);
@@ -198,7 +198,7 @@ export default (test, openPage) => {
     check(await why() === 'Hasn’t talked with anyone enough yet.', '아무와도 말하지 않은 봇의 까닭이 있습니다');
     await choose('t1');
     await page.noSideScroll('봇 화면');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     check(await page.evaluate(`document.querySelectorAll('.sign').length === 1 && document.querySelector('.sign').children.length === 2`), '손으로 바꾼 팀의 간판에 압정이 없습니다');
     await page.press('.sign');
     check((await page.text('.card')).includes('You changed this team') && await page.evaluate(`document.querySelectorAll('.card .whys li').length`) === 2, '간판 카드에 까닭이 없습니다');

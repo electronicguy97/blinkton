@@ -20,8 +20,9 @@ export function calm(kind, says, more) {
 }
 
 // What the town gets next.
-export function goal(grown) {
+export function goal({ grown, cleared }) {
   const next = goalAt(grown);
+  if (next && cleared - grown >= next.left) return t.opensNext;
   return next ? t.next(next.left, t.lots[next.id] ?? t.lanterns) : t.stars;
 }
 
@@ -65,7 +66,8 @@ export function notes(ui) {
 
   return {
     className: 'list',
-    blocks({ people, grown }) {
+    blocks(state) {
+      const { people } = state;
       const here = people.filter(({ away }) => !away);
       const waits = here.filter(({ status }) => status === 'wait').sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || 0);
       const done = here.filter(({ note }) => note).sort((a, b) => bad(b) - bad(a) || b.notes.at(-1).at - a.notes.at(-1).at);
@@ -86,7 +88,7 @@ export function notes(ui) {
         ...waits.map((bot) => [`wait ${bot.id}`, [bot.name, bot.look, bot.since && minutes(bot.since), door === bot.id], () => waitRow(bot)]),
         ...(done.length ? [
           ['finished', done.length, () => title(t.doneHead, done.length)],
-          ['goal', grown, () => button('goal', goal(grown), () => ui.go('town'))],
+          ['goal', goal(state), () => button('goal', goal(state), () => ui.go('village', `[data-place="${goalAt(state.grown)?.id}"]`))],
         ] : []),
         ...done.map((bot) => [`done ${bot.id}`, [bot.name, bot.look, bot.linked, bot.notes, new Date().toDateString()], () => doneCard(bot)]),
         ...(fine.length > 1 ? [['all', fine.map(({ id, notes: mine }) => [id, mine]), () => button('wide', t.clearAll, () => ui.on.clear(fine.map(({ id, notes: mine }) => [id, [...mine]])))]] : []),

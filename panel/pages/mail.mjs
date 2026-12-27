@@ -1,7 +1,7 @@
 // Who asked whom: what is on the way now, and who does it often. Nobody here knows what they wrote.
 import { button, el, face, icon, title } from '../parts.mjs';
 import { t } from '../words.mjs';
-import { LETTER, REPLY } from './alley.mjs';
+import { LETTER, REPLY } from './village.mjs';
 import { calm, minutes } from './notes.mjs';
 import { pair } from './team.mjs';
 

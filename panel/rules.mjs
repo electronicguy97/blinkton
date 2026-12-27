@@ -48,6 +48,15 @@ export function goalAt(n) {
 // How many notes of the ones put away the town shows. Less than all of them while something finished still waits for its day.
 export const shownOf = ({ shown, cleared }) => shown ?? cleared;
 
+// The lots as the town shows them. covered: finished, and it opens on another day. Its fence counts every note put away.
+export function lotsOf(data) {
+  return plan(shownOf(data)).map((lot) => {
+    if (!lot.next) return lot;
+    const done = Math.min(lot.need, data.cleared - lot.at.at(-1) + lot.need);
+    return { ...lot, done, covered: done === lot.need };
+  });
+}
+
 // A day by the owner's clock, 'YYYY-MM-DD'. ago: so many days earlier.
 export function dayOf(time, ago = 0) {
   const date = new Date(time);
@@ -66,14 +75,18 @@ function today(data, at) {
 }
 const add = (numbers, name, n = 1) => { numbers[name] = (numbers[name] ?? 0) + n; };
 
-// The town goes on to the notes put away, but not past the next thing that gets finished: more of them wait, one for each
-// day or for the next note put away, so there is something to come back to.
+// The town goes on to the notes put away, but no more than one thing gets finished on a day: more of them wait under a
+// sheet, so there is something to come back to. opened: the day of the last one.
 function grow(data, { at }) {
-  const from = shownOf(data);
-  const [id, whole] = DONE.find(([, n]) => from < n) ?? [null, Infinity];
-  const to = Math.min(data.cleared, whole);
+  const day = dayOf(at);
+  const [first, second] = DONE.filter(([, whole]) => shownOf(data) < whole);
+  const opens = first && data.cleared >= first[1] && data.opened !== day;
+  const [, whole] = (opens ? second : first) ?? [null, Infinity];
+  const to = Math.min(data.cleared, whole - 1);
   if (to === data.cleared) delete data.shown; else data.shown = to;
-  return to === whole ? [{ type: 'lot.built', lot: id, at }] : [];
+  if (!opens) return [];
+  data.opened = day;
+  return [{ type: 'lot.built', lot: first[0], at }];
 }
 
 const RULES = {

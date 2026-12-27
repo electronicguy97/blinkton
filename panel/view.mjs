@@ -1,18 +1,17 @@
-// The panel: five tabs, one page under them, and a card over it. It draws from one plain state (app.mjs puts it together)
+// The panel: four tabs, one page under them, and a card over it. It draws from one plain state (app.mjs puts it together)
 // and, on the next state, redraws only what changed. It knows nothing about where the state comes from.
 //   a page = (ui, ...what it is about) => { className, blocks(state), after?(state), leave?(), about?(state) }
 //     blocks: see filler in parts.mjs. after: called when they stand, and on every scroll. about: false when what it is about is gone
 import { drawTab, TAB_H, TAB_W } from './art/icons.mjs';
-import { alley } from './pages/alley.mjs';
 import { botPage, setup } from './pages/setup.mjs';
 import { mail } from './pages/mail.mjs';
 import { notes } from './pages/notes.mjs';
-import { town } from './pages/town.mjs';
+import { village } from './pages/village.mjs';
 import { button, el, filler, K, paint } from './parts.mjs';
 import { speechStrip } from './speech.mjs';
 import { t } from './words.mjs';
 
-const TABS = { alley, notes, mail, town, setup };
+const TABS = { village, notes, mail, setup };
 
 export function createView(root, on) {
   root.className = 'panel';
@@ -29,7 +28,7 @@ export function createView(root, on) {
 
   let state = null;
   let next = null; // what makes the state, until somebody sees it
-  let tab = 'alley';
+  let tab = 'village';
   let card = null;
   let shown = null;
   const roots = new Map(); // tab to its page, kept as it was

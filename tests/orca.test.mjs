@@ -24,7 +24,7 @@ const STAND_IN = (more = '') => `{
   ${more}
 }`;
 const row = (sessionId, state, stateStartedAt) => ({ terminalId: null, title: TITLE, agent: 'claude', state, stateStartedAt, sessionId, task: { title: TITLE } });
-const seen = (page) => page.evaluate(`[...document.querySelectorAll('.home')].map((h) => h.querySelector('.plate').textContent + ':' + h.className.split('is-')[1]).join()`);
+const seen = (page) => page.evaluate(`[...document.querySelectorAll('.home')].map((h) => h.querySelector('.plate').textContent + ':' + h.classList[1].slice(3)).join()`);
 const notes = async (page, outcomes) => { const kept = (await page.town()).residents.flatMap((r) => r.notes.map((n) => n.outcome)).join(); check(kept === outcomes, `저장된 쪽지가 ${kept}`); };
 
 export default (test, openPage) => {
@@ -251,7 +251,7 @@ export default (test, openPage) => {
   test('저장된 언어가 모르는 값이어도 패널이 열린다', async () => {
     for (const word of ['"constructor"', '"__proto__"', '"fr"', '{"toString":null}', '7']) {
       const page = await openPage('panel/index.html', { language: null, before: `localStorage.setItem('language', '${word}'); ${STAND_IN(`orca.plugin = { request: async () => [] };`)}` });
-      check(await page.text('[data-tab="alley"] span') === 'Alley', `${word}이면 탭에 글이 없습니다`);
+      check(await page.text('[data-tab="village"] span') === 'Village', `${word}이면 탭에 글이 없습니다`);
       check(!page.problems.length, page.problems.join());
       await page.close();
     }
@@ -270,7 +270,7 @@ export default (test, openPage) => {
 
   test('읽을 수 없는 저장 자료가 있으면 덮어쓰지 않고 알린다', async () => {
     const page = await openPage('panel/index.html', { before: `localStorage.setItem('village', '{"version":2,"cleared":50}'); ${STAND_IN()}` });
-    await page.until(`document.querySelector('main').textContent.includes('저장된 동네는 그대로')`, '안내가 나오지 않습니다');
+    await page.until(`document.querySelector('main').textContent.includes('저장된 마을은 그대로')`, '안내가 나오지 않습니다');
     check(await page.evaluate(`localStorage.getItem('village')`) === '{"version":2,"cleared":50}', '저장 자료를 덮어썼습니다');
     page.problems.length = 0; // the error it reports is expected
     return page;

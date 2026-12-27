@@ -1,11 +1,10 @@
-// The five pictures on the tabs, 18x15 cells, and the picture for a page with nothing on it.
+// The four pictures on the tabs, 18x15 cells, and the picture for a page with nothing on it.
 import { Canvas } from './engine.mjs';
 export const TAB_W = 18; export const TAB_H = 15; const G = (z, e) => ({ z, e });
 const D = {
-  alley(c) { c.rect(3, 6, 12, 9, 'brick', 0.6, { z: 3, edge: 0.7 }); c.poly([[1, 7], [9, 0], [17, 7]], 'red', 0.5, G(5)); c.rect(1, 7, 16, 1, 'metal', 0.8, G(6)); c.rect(5, 9, 5, 4, 'yellow', 0, G(6, 5)); c.rect(7, 9, 1, 4, 'wood', 0.4, G(7)); c.rect(12, 10, 2, 5, 'green', 0.8, G(6)); },
+  village(c) { c.rect(3, 6, 12, 9, 'brick', 0.6, { z: 3, edge: 0.7 }); c.poly([[1, 7], [9, 0], [17, 7]], 'red', 0.5, G(5)); c.rect(1, 7, 16, 1, 'metal', 0.8, G(6)); c.rect(5, 9, 5, 4, 'yellow', 0, G(6, 5)); c.rect(7, 9, 1, 4, 'wood', 0.4, G(7)); c.rect(12, 10, 2, 5, 'green', 0.8, G(6)); },
   notes(c) { c.rect(3, 2, 12, 12, 'dkwood', -0.6, G(1)); c.rect(2, 1, 12, 12, 'paper', 0.7, { z: 3, edge: 0.4 }); for (const [y, w] of [[5, 8], [7, 6], [9, 8]]) c.rect(4, y, w, 1, 'ink', 0.8, G(4)); c.blob(8, 1.5, 1.8, 1.8, 'red', 1, G(8)); },
   mail(c) { c.rect(1, 3, 16, 11, 'paper', 0.5, { z: 3, edge: 0.6 }); c.line(1, 3, 8, 9, 'red', 0.6, 1, G(5)); c.line(16, 3, 9, 9, 'red', 0.6, 1, G(5)); c.line(1, 13, 6, 8, 'paper', -1.4, 1, G(4)); c.line(16, 13, 11, 8, 'paper', -1.4, 1, G(4)); },
-  town(c) { c.rect(0, 13, 18, 2, 'green', 0.4, G(2)); c.rect(8, 4, 7, 10, 'teal', 0.6, { z: 4, edge: 0.7 }); c.poly([[7, 4], [11.5, 0], [16, 4]], 'orange', 0.6, G(6)); c.blob(11.5, 7, 2, 2, 'paper', 1.2, G(7)); c.put(11, 7, 'ink', 0, G(8, 0)); c.put(11, 6, 'ink', 0, G(8, 0)); c.rect(10, 11, 3, 3, 'wood', 0.2, G(6)); c.rect(3, 9, 1, 5, 'wood', 0.6, G(3)); c.blob(3.5, 7, 3.2, 3.2, 'green', 0.7, G(5)); },
   setup(c) { c.line(4, 13, 13, 3, 'wood', 1, 2, G(5)); c.blob(4, 12.5, 2.2, 2.2, 'pink', 0.8, G(7)); c.blob(3, 13.5, 1.4, 1.2, 'pink', 0.6, G(7)); c.rect(4, 1, 5, 5, 'sky', 0.4, { z: 4, edge: 0.6 }); c.dots([[5, 3], [7, 3]], 'ink', 0, G(6, 0)); c.rect(5, 0, 3, 1, 'yellow', 0.8, G(5)); c.rect(11, 9, 6, 5, 'yellow', 0.5, { z: 4, edge: 0.7 }); c.rect(12, 8, 4, 1, 'metal', 0.9, G(5)); },
 };
 export function drawTab(id) { const c = new Canvas(TAB_W, TAB_H, 0.55, true); D[id](c); c.light(4, -4, 20, 30, 0.35); return c.render(); }

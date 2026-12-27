@@ -1,4 +1,4 @@
-// The card of a team, over the alley: why these bots live together, who they are, and what the owner calls them.
+// The card of a team, over the village: why these bots live together, who they are, and what the owner calls them.
 import { PIN } from '../art/icons.mjs';
 import { button, el, face, field, icon } from '../parts.mjs';
 import { together } from '../rules.mjs';

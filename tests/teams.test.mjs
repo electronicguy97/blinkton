@@ -28,7 +28,7 @@ export default (test, openPage) => {
     const team = { r1: 'a', r5: 'a', r9: 'a', r2: 'b', r4: 'b' };
     await join(page, team);
     await page.go('demo/index.html?bots=9');
-    const order = () => page.evaluate(`[...document.querySelectorAll('.streets > button.home, .streets > button.sign')].map((n) => n.dataset.bot ?? '|').join()`);
+    const order = () => page.evaluate(`[...document.querySelectorAll('.land > button.home, .land > button.sign')].map((n) => n.dataset.bot ?? '|').join()`);
     const now = await order();
     check(now.includes('|,r1,r5,r9') && now.includes('|,r2,r4') && now.endsWith('r6,r7,r8') && now.split(',').length === 11, `골목의 차례가 ${now}`);
     check(await page.evaluate(`[...document.querySelectorAll('.sign')].every((s) => { const b = s.firstElementChild.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; })`), '간판이 화면 밖으로 나갑니다');
@@ -45,14 +45,14 @@ export default (test, openPage) => {
     await page.evaluate(`document.querySelector('[data-bot="r6"]').focus()`);
     await letters(3);
     check(await page.evaluate(`document.querySelectorAll('.sign').length === 1 && document.activeElement.dataset.bot`) === 'r6', '팀이 생길 때 초점이 풀렸습니다');
-    await page.evaluate(`window.old = [...document.querySelectorAll('.street canvas, .ropes')]; fake.agent({ home: 'home-5', key: 'agent-5', state: 'wait', since: 1, at: 1 })`);
+    await page.evaluate(`window.old = [...document.querySelectorAll('.band canvas, .roads canvas')]; fake.agent({ home: 'home-5', key: 'agent-5', state: 'wait', since: 1, at: 1 })`);
     check(await page.evaluate(`old.length > 1 && old.every((c) => c.isConnected) && document.activeElement.dataset.bot`) === 'r6', '거리나 줄을 다시 그렸거나 초점이 풀렸습니다');
     return page;
   });
 
   test('같은 팀이 함께 끝낸 일의 쪽지를 치우면 처마에 전구가 켜지고, 갈라지면 꺼졌다가 다시 모이면 돌아온다', async () => {
     const page = await openPage('demo/index.html?bots=5', { width: 350, still: true, before: VILLAGE({}) });
-    const street = () => page.evaluate(`document.querySelector('.street canvas').toDataURL()`);
+    const street = () => page.evaluate(`document.querySelector('.is-street > :last-child').toDataURL()`);
     const seed = async (ties, teams) => {
       await page.evaluate(`(async () => { await town(); const s = await townStore(); const v = s.data; v.ties = ${JSON.stringify(ties)}; for (const r of v.residents) r.team = ${JSON.stringify(teams)}[r.id]; await s.save(v); })()`);
       await page.go('demo/index.html?bots=5');
@@ -78,7 +78,7 @@ export default (test, openPage) => {
     const before = await street();
     await page.press('[data-tab="notes"]');
     await page.press('.done .keep');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     check(await street() !== before, '쪽지를 치워도 전구가 켜지지 않습니다');
     return page;
   });

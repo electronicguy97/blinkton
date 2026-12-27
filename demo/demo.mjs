@@ -1,4 +1,4 @@
-// The alley with made-up bots, for a browser. Not used by the plugin.
+// The village with made-up bots, for a browser. Not used by the plugin.
 import { startApp } from '../panel/app.mjs';
 import { fakeSource } from './fake.mjs';
 

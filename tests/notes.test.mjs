@@ -134,9 +134,9 @@ export default (test, openPage) => {
     await page.until(`${cleared}.then((n) => n === 4)`, '잘 끝난 일의 수가 저장되지 않습니다');
     check(await order() === 'r4', `잘 끝난 일만 치우지 않습니다: ${await order()}`);
     await page.press('.goal');
-    check(await page.evaluate(`document.querySelector('[data-tab="town"]').getAttribute('aria-current')`) === 'page' && await page.evaluate(`document.querySelectorAll('.lot').length`) === 1, '동네로 가지 않거나 자란 곳이 없습니다');
-    await page.press('.lot');
-    check(await page.text('.toast') === '꽃밭', '누른 곳의 이름이 나오지 않습니다');
+    check(await page.evaluate(`document.activeElement.dataset.place`) === 'tree' && await page.evaluate(`document.querySelectorAll('.place').length`) === 2, '다음 자리로 가지 않거나 자란 곳이 없습니다');
+    await page.press('[data-place="garden"]');
+    check((await page.text('.card')).startsWith('꽃밭'), '누른 곳의 이름이 나오지 않습니다');
     await page.go('demo/index.html');
     await page.press('[data-tab="notes"]');
     check(await page.evaluate(cleared) === 4 && await order() === 'r4', '다시 열면 동네나 쪽지가 달라집니다');
@@ -153,7 +153,7 @@ export default (test, openPage) => {
     check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-5 null', '기다리는 대화 대신 지난 대화를 엽니다');
     await page.press('[data-note="r6"] .line');
     check(await page.evaluate('opened.pane') === 'pane-A', '쪽지를 눌러도 그 대화가 열리지 않습니다');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     await now('work');
     await page.press('[data-bot="r6"]');
     check(await page.evaluate('opened.pane') === null, '일하는 대화 대신 지난 대화를 엽니다');
@@ -192,12 +192,11 @@ export default (test, openPage) => {
   });
 
   for (const width of [219, 350]) for (const cleared of [0, 14, 100, 130]) {
-    test(`쪽지 ${cleared}장을 치운 동네가 폭 ${width}에서 밀리지 않고, 자란 곳만 그린다`, async () => {
+    test(`쪽지 ${cleared}장을 치운 마을이 폭 ${width}에서 밀리지 않고, 자란 곳만 그린다`, async () => {
       const page = await openPage('demo/index.html', { width, height: 1200, still: true, before: `localStorage.setItem('village', JSON.stringify({ version: 1, next: 1, residents: [], seen: {}, cleared: ${cleared} }))` });
-      await page.press('[data-tab="town"]');
-      await page.noSideScroll('자란 동네');
-      check(await page.evaluate(`document.querySelectorAll('.lot').length`) === { 0: 0, 14: 3, 100: 9, 130: 9 }[cleared], '그린 자리의 수가 틀립니다');
-      await page.shot(`town-${width}-${cleared}`);
+      await page.noSideScroll('자란 마을');
+      check(await page.evaluate(`document.querySelectorAll('.place').length`) === { 0: 1, 14: 4, 100: 9, 130: 9 }[cleared], '그린 자리의 수가 틀립니다');
+      await page.shot(`grown-${width}-${cleared}`);
       return page;
     });
   }

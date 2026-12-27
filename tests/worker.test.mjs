@@ -401,7 +401,7 @@ export default (test, openPage) => {
     check(!/없습니다/.test(await text()) && (await text()).includes('편지를 확인하고 있습니다'), `아직 모르는데 ${await text()}`);
     await page.evaluate('arrive()');
     await page.until(`document.querySelectorAll('.talk.is-wait').length === 2`, '기다리는 답이 편지 탭에 없습니다');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     check(await page.evaluate(`document.querySelector('[data-bot="r1"] .badge').textContent`) === '2', '골목의 수가 편지 탭과 다릅니다');
     return page;
   });

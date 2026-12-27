@@ -57,17 +57,17 @@ export default (test, openPage) => {
     await page.press('[data-tab="setup"]');
     await page.press('.speech [lang="ko"]');
     const bare = async (where) => {
-      const texts = (await page.evaluate(SEEN)).filter((text) => !text.includes('«') && !Object.values(LANGUAGES).includes(text) && text !== Object.values(LANGUAGES).join(' / ') && !/^[\d:~ ◀▶›✕]+$/.test(text) && !/^blinkton1:|^\(demo\)/.test(text) && !text.split(' · ').every((name) => ['대장', '별이', '망치', '도장이', '까치', '훈장님', '봇 7'].includes(name)));
+      const texts = (await page.evaluate(SEEN)).filter((text) => !text.includes('«') && !Object.values(LANGUAGES).includes(text) && text !== Object.values(LANGUAGES).join(' / ') && !/^[\d:~ ◀▶›✕]+$/.test(text) && !/^blinkton1:|^\(demo\)/.test(text) && !text.replace(/^! /, '').split(' · ').every((name) => ['대장', '별이', '망치', '도장이', '까치', '훈장님', '봇 7'].includes(name)));
       check(!texts.length, `${where}에 박힌 글: ${texts.join(' | ')}`);
     };
     const tab = async (id) => { await page.press(`[data-tab="${id}"]`); await bare(id); };
-    for (const id of ['alley', 'notes', 'mail', 'town', 'setup']) await tab(id);
-    await tab('alley');
+    for (const id of ['village', 'notes', 'mail', 'setup']) await tab(id);
+    await tab('village');
     await page.press('.sign');
     await bare('간판 카드');
     await page.press('.card .foot button');
     await bare('팀 이름 바꾸기');
-    await tab('alley');
+    await tab('village');
     await page.press('.find');
     await page.cdp('Input.insertText', { text: 'zzz' });
     await bare('찾기');
@@ -95,7 +95,7 @@ export default (test, openPage) => {
     check(!HANGUL.test(before.replace(/"name":"[^"]*"/g, '')), '저장 자료에 화면의 글이 있습니다');
     await page.noSideScroll('처음 연 골목');
     await page.shot('first-219');
-    for (const id of ['notes', 'mail', 'town', 'setup']) {
+    for (const id of ['notes', 'mail', 'setup']) {
       await page.press(`[data-tab="${id}"]`);
       check(await page.evaluate(`document.querySelectorAll('.speech[aria-label^="English"]').length`) === 1, `${id}에서 언어를 고를 수 없거나 띠가 둘입니다`);
     }
@@ -141,11 +141,11 @@ export default (test, openPage) => {
       check(!out, `${where}에서 밖으로 나감: ${out}`);
       await page.shot(`names-${language}-${width}-${where}`);
     };
-    for (const tab of ['alley', 'notes', 'mail', 'setup']) { await page.press(`[data-tab="${tab}"]`); await fits(tab); }
+    for (const tab of ['village', 'notes', 'mail', 'setup']) { await page.press(`[data-tab="${tab}"]`); await fits(tab); }
     await page.press('[data-person="r3"]');
     check(await page.text('.page h1') === names[2], '긴 이름이 그대로가 아닙니다');
     await fits('bot');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     await page.press('.sign');
     const team = await page.text('.card h2');
     check(names.some((name) => WORDS[language].crew(name) === team), `팀 이름이 "${team}"`);
@@ -180,7 +180,7 @@ export default (test, openPage) => {
       for (const i of [15, 16]) fake.agent({ home: 'home-' + i, key: 'w', state: 'wait', since: Date.now() - 74 * 60000, at: Date.now() }); fake.agent({ home: 'home-17', key: 'w', state: 'work', since: Date.now() - 125 * 60000, at: Date.now() });
       for (const i of [3, 5]) for (const state of ['work', 'done']) fake.agent({ home: 'home-' + i, key: 'v', state, outcome: 'done', since: Date.now(), at: Date.now() });
       fake.letters(Array.from({ length: 40 }, (_, i) => ({ n: i + 1, id: 'm' + i, from: 'home-' + (i % 3), to: 'home-' + ((i + 1) % 3), kind: 'ask', at: Date.now() - (i % 2) * 6e5 })))`);
-    for (const tab of ['alley', 'notes', 'mail', 'town', 'setup']) { await page.press(`[data-tab="${tab}"]`); await fits(tab); }
+    for (const tab of ['village', 'notes', 'mail', 'setup']) { await page.press(`[data-tab="${tab}"]`); await fits(tab); }
     await page.press('[data-person="r1"]');
     await fits('bot');
     await page.press('.portrait + .wide');
@@ -189,7 +189,7 @@ export default (test, openPage) => {
       await page.evaluate(`document.querySelector('.part:nth-of-type(${part}) .turn:last-child').click()`);
       check(await page.evaluate(`(() => { const v = document.querySelector('.part:nth-of-type(${part}) .value'); return v.scrollWidth <= v.clientWidth && v.scrollHeight <= v.clientHeight; })()`), `부품 이름이 잘림: ${await page.text(`.part:nth-of-type(${part}) .value`)}`);
     }
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     await page.press('.sign');
     await fits('team');
     return page;

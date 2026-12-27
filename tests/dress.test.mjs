@@ -121,12 +121,12 @@ export default (test, openPage) => {
     check(await page.evaluate('document.activeElement.textContent') === '들이기', '내보낸 뒤 초점이 풀립니다');
     await page.press('.back');
     check(await page.evaluate(`[...document.querySelectorAll('.face')].at(-1).className`) === 'face is-away', '내보낸 봇이 목록 끝에 없습니다');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     check(await page.evaluate(`!document.querySelector('[data-bot="r1"]')`), '내보낸 봇이 골목에 있습니다');
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
     await page.press('[data-door]');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     check(await page.evaluate(`!!document.querySelector('[data-bot="r1"]')`) && JSON.stringify(await lookOf(page, '대장')) === look, '들인 봇의 모습이 달라졌습니다');
     return page;
   });
@@ -144,7 +144,7 @@ export default (test, openPage) => {
     check(await page.evaluate(`document.activeElement.value`) === '반장', '상태가 바뀌자 적던 글이나 초점이 사라졌습니다');
     await page.key('Enter', 13, '\r');
     check(await page.text('.page h1') === '반장' && await page.evaluate(`document.body.textContent.includes('Orca 이름: 대장')`), '별명이 붙지 않거나 Orca 이름이 보이지 않습니다');
-    await page.press('[data-tab="alley"]');
+    await page.press('[data-tab="village"]');
     check(await page.text('[data-bot="r1"] .plate') === '반장', '문패가 별명이 아닙니다');
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');

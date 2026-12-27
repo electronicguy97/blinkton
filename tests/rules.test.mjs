@@ -1,6 +1,7 @@
 // What ties real work to the town. The rules stand in panel/rules.mjs, and these hold for every one of them.
 import { check } from './browser.mjs';
-import { goalAt, plan, shownOf } from '../panel/rules.mjs';
+import { createOutings } from '../panel/outings.mjs';
+import { goalAt, lotsOf, plan, shownOf } from '../panel/rules.mjs';
 import { createVillage, emptyVillage } from '../panel/village.mjs';
 
 const MIN = 60000;
@@ -134,5 +135,47 @@ export default (test) => {
     }
     const village = createVillage({ ...emptyVillage(), cleared: 50 });
     check(shownOf(village.data) === 50, '있던 동네가 처음부터 다시 자랍니다');
+  });
+
+  test('다 된 자리는 하루에 하나씩 열리고, 다음 것은 천막으로 기다리며, 모은 수는 줄지 않는다', () => {
+    const village = made();
+    const put = (n, day) => { for (let i = 0; i < n; i += 1) { work(village, 'a', noon(day), { outcome: i % 2 ? 'done' : 'failed' }); village.clear('r1', village.notes('r1'), noon(day)); } };
+    const says = () => lotsOf(village.data).filter(({ full, next }) => full || next).map(({ id, full, covered, done, need }) => `${id} ${full ? 'open' : covered ? 'covered' : `${done}/${need}`}`).join();
+    village.tick(noon(5));
+    put(2, 5);
+    check(says() === 'garden 2/3', says());
+    put(2, 5);
+    check(says() === 'garden open,tree 1/5', says());
+    put(12, 5);
+    check(says() === 'garden open,tree covered' && village.data.cleared === 16, says());
+    village.tick(noon(9)); // days later, one again
+    check(says() === 'garden open,tree open,market covered', says());
+    village.tick(noon(9));
+    put(1, 9);
+    check(says() === 'garden open,tree open,market covered', says());
+    village.tick(noon(10));
+    check(says() === 'garden open,tree open,market open,pond 3/8' && !village.data.shown, says());
+    check(Object.values(village.data.days).map(({ built }) => built).join() === 'garden,tree,market', '신문에 실을 날이 다릅니다');
+    const all = createVillage({ ...emptyVillage(), cleared: 98 });
+    all.tick(noon(5));
+    for (const day of [5, 6]) { work(all, 'x', noon(day)); all.clear('r1', all.notes('r1'), noon(day)); }
+    check(shownOf(all.data) === 100, `등불이 ${shownOf(all.data)}장에서 멈춥니다`);
+  });
+
+  test('쉬는 봇은 여덟까지 밖에 나오고, 밤과 막 쉬기 시작했을 때는 집에 있으며, 앉은 자리를 옮기지 않는다', () => {
+    const seat = createOutings();
+    const time = noon(5);
+    const bot = (id, more = {}) => ({ id, status: 'rest', away: false, note: null, since: null, ...more });
+    const places = [{ id: 'garden', seats: 1 }, { id: 'square', seats: 2 }];
+    const says = (people, where = places, hour = 'day') => [...seat(people, where, hour, time)].map(([id, { place, seat: n }]) => `${id} ${place}${n}`).join();
+    check(says([]) === '', '봇이 없는데 누가 나와 있습니다');
+    check(says([bot('new', { note: 'done', since: time - 29 * MIN }), bot('old', { note: 'failed', since: time - 31 * MIN }), bot('work', { status: 'work' }), bot('gone', { away: true })]) === 'old garden0', '나오면 안 되는 봇이 나오거나 쪽지가 나들이를 막습니다');
+    check(says([bot('old'), bot('new', { since: time })]) === 'old garden0,new square0', '쪽지를 치워도 나오지 않습니다');
+    check(says([bot('old', { status: 'work' }), bot('new', { since: time }), bot('b')]) === 'new square0,b garden0', '남은 봇의 자리가 바뀝니다');
+    check(says([bot('new'), bot('b')], places, 'night') === '', '밤에도 나와 있습니다');
+    const many = Array.from({ length: 40 }, (_, i) => bot(`r${i}`));
+    const wide = Array.from({ length: 9 }, (_, i) => ({ id: `p${i}`, seats: 1 }));
+    const out = says(many, wide).split(',');
+    check(out.length === 8 && new Set(out.map((one) => one.split(' ')[1])).size === 8, `밖에 ${out}`);
   });
 };

@@ -1,4 +1,4 @@
-// Every word the alley shows, in every language it speaks. No other file holds text for the screen.
+// Every word the village shows, in every language it speaks. No other file holds text for the screen.
 // Both languages have the same keys (tests/words.test.mjs). A bot's name is the owner's own and is never translated.
 const count = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 // So many minutes, in the units of a language.
@@ -9,12 +9,23 @@ const WEEK = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 
 export const WORDS = {
   en: {
     newBot: 'New bot',
-    tabs: { alley: 'Alley', notes: 'Notes', mail: 'Mail', town: 'Town', setup: 'Setup' },
+    tabs: { village: 'Village', notes: 'Notes', mail: 'Mail', setup: 'Setup' },
     badge: { wait: (n) => `${count(n, 'bot')} waiting for you`, note: (n) => `${count(n, 'bot')} with new notes` },
     hello: 'Open a bot or an agent in Orca and it moves in here.',
 
+    urgentLabel: (name, time) => `${name} has waited ${time}. Open chat`,
+    square: 'Square',
+    board: 'Notice board',
+    box: 'Letter box',
+    short: { square: 'Square', garden: 'Garden', tree: 'Bench', market: 'Market', pond: 'Pond', umbrella: 'Brolly', clock: 'Clock', returns: 'Returns', glasshouse: 'Glass', gossip: 'Rumors' },
+    places: { garden: 'Flower bed', tree: 'Shady bench', market: 'Off-Season Shop', pond: 'Pond', umbrella: 'Lost Umbrella', clock: 'Clock tower', returns: 'Returns Only', glasshouse: 'Greenhouse', gossip: 'Rumor Mill' },
+    awayAt: (name, place) => `${name}, resting, at: ${place}`,
+    opensNext: 'It opens the next day you come by.',
+    nobodyHere: 'Nobody rests here now.',
+    works: 'Building',
+    tomorrow: 'Soon',
+
     find: 'Find a bot',
-    knocking: (n) => `Waiting ${n}`,
     awake: (n) => `Working ${n}`,
     noneFound: 'No bot by that name.',
     stopFind: 'Stop searching',
@@ -58,10 +69,8 @@ export const WORDS = {
     quiet: 'Nothing on the way.',
     asking: 'Checking the mail.',
 
-    nextUp: 'Next up',
     toGo: (n) => count(n, 'more note'),
     goNotes: 'Go to notes',
-    later: 'After that',
     cleared: (n) => `${count(n, 'note')} cleared so far`,
     allBuilt: 'Everything is built. Every note adds a star.',
 
@@ -101,7 +110,7 @@ export const WORDS = {
     whyHand: 'You placed it here.',
     backAuto: 'Back to automatic',
     out: 'Move out',
-    outSub: 'Hides it from the alley. The bot itself stays in Orca.',
+    outSub: 'Hides it from the village. The bot itself stays in Orca.',
     sky: 'Sky',
     skyNow: 'Real time',
     skyFast: 'A day in 30 min',
@@ -146,19 +155,30 @@ export const WORDS = {
     moveIn: 'Move in',
     moveOut: 'Move out',
 
-    notKept: 'Couldn’t save your town.',
+    notKept: 'Couldn’t save your village.',
     lost: 'Couldn’t check the mail between bots.',
     notOpened: 'Couldn’t open that chat.',
-    broken: 'Couldn’t open the alley. Close the panel and open it again. Your town is safe.',
+    broken: 'Couldn’t open the village. Close the panel and open it again. Your village is safe.',
   },
   ko: {
     newBot: '새 봇',
-    tabs: { alley: '골목', notes: '쪽지', mail: '편지', town: '동네', setup: '꾸미기' },
+    tabs: { village: '마을', notes: '쪽지', mail: '편지', setup: '꾸미기' },
     badge: { wait: (n) => `답을 기다리는 봇 ${n}`, note: (n) => `새 쪽지가 있는 봇 ${n}` },
     hello: 'Orca에서 봇이나 에이전트를 열면 여기에 집이 생깁니다.',
 
+    urgentLabel: (name, time) => `${name}, ${time} 기다림. 대화 열기`,
+    square: '광장',
+    board: '게시판',
+    box: '우체통',
+    short: { square: '광장', garden: '꽃밭', tree: '긴 의자', market: '가게', pond: '연못', umbrella: '우산', clock: '시계탑', returns: '반품집', glasshouse: '온실', gossip: '뒷말' },
+    places: { garden: '꽃밭', tree: '나무와 긴 의자', market: '한철 지난 가게', pond: '연못', umbrella: '잃어버린 우산', clock: '시계탑', returns: '반품만 받는 집', glasshouse: '온실', gossip: '뒷말 상회' },
+    awayAt: (name, place) => `${name}, 쉬는 중, 있는 곳: ${place}`,
+    opensNext: '다음 날 열면 문을 엽니다.',
+    nobodyHere: '지금 쉬는 봇이 없습니다.',
+    works: '마을 공사',
+    tomorrow: '곧',
+
     find: '봇 찾기',
-    knocking: (n) => `기다림 ${n}`,
     awake: (n) => `일함 ${n}`,
     noneFound: '그 이름의 봇이 없습니다.',
     stopFind: '찾기 끝내기',
@@ -202,10 +222,8 @@ export const WORDS = {
     quiet: '지금 오가는 편지가 없습니다.',
     asking: '편지를 확인하고 있습니다.',
 
-    nextUp: '다음 자리',
     toGo: (n) => `쪽지 ${n}장 더`,
     goNotes: '쪽지 보러 가기',
-    later: '그다음',
     cleared: (n) => `지금까지 치운 쪽지 ${n}장`,
     allBuilt: '모두 지었습니다. 쪽지 하나에 별이 하나씩 뜹니다.',
 
@@ -245,7 +263,7 @@ export const WORDS = {
     whyHand: '직접 넣었습니다.',
     backAuto: '자동으로 되돌리기',
     out: '내보내기',
-    outSub: '골목에서만 숨깁니다. 봇은 Orca에 그대로 있습니다.',
+    outSub: '마을에서만 숨깁니다. 봇은 Orca에 그대로 있습니다.',
     sky: '하늘',
     skyNow: '지금 시각',
     skyFast: '30분에 하루',
@@ -290,10 +308,10 @@ export const WORDS = {
     moveIn: '들이기',
     moveOut: '내보내기',
 
-    notKept: '동네를 저장하지 못했습니다.',
+    notKept: '마을을 저장하지 못했습니다.',
     lost: '봇끼리 오간 편지를 확인하지 못했습니다.',
     notOpened: '이 봇의 대화를 열지 못했습니다.',
-    broken: '깜빡동을 열지 못했습니다. 패널을 닫았다가 다시 열어 주세요. 저장된 동네는 그대로 있습니다.',
+    broken: '마을을 열지 못했습니다. 패널을 닫았다가 다시 열어 주세요. 저장된 마을은 그대로 있습니다.',
   },
 };
 

@@ -92,7 +92,7 @@ export default (test, openPage) => {
     check(await page.evaluate(`[...document.querySelectorAll('.letter')].map((l) => l.className).join()`) === 'letter is-send,letter is-reply', '줄 위의 쪽지가 틀립니다');
     const label = (id) => page.evaluate(`document.querySelector('[data-bot="${id}"]').getAttribute('aria-label')`);
     check(await label('r1') === '대장, 일하는 중, 별이의 답을 기다리는 중, 까치에게 맡기는 중', `맡긴 봇의 설명이 ${await label('r1')}`);
-    check(await label('r4') === '도장이, 쉬는 중, 훈장님의 답이 오는 중' && await label('r2') === '별이, 일하는 중, 대장의 일을 맡고 있음', '받은 봇의 설명이 틀립니다');
+    check(await label('r4') === '도장이, 쉬는 중, 있는 곳: 광장, 훈장님의 답이 오는 중' && await label('r2') === '별이, 일하는 중, 대장의 일을 맡고 있음', '받은 봇의 설명이 틀립니다');
     check(await page.text('[data-bot="r1"] .badge') === '2' && await page.evaluate(`document.querySelectorAll('.badge:not([hidden]) canvas').length`) === 4, '상대의 얼굴이나 수가 없습니다');
     check(await page.evaluate(`[...document.querySelectorAll('.badge:not([hidden])')].every((b) => { const [x, w] = [b.getBoundingClientRect(), b.parentNode.getBoundingClientRect()]; return x.left >= w.left - 1 && x.right <= w.right; })`), '얼굴 표시가 옆 창문에 걸칩니다');
     const out = await page.evaluate(`[...document.querySelectorAll('.letter')].some((l) => { const b = l.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || !b.width; })`);
@@ -102,13 +102,13 @@ export default (test, openPage) => {
     await page.evaluate(`window.kept = document.querySelector('.letter'), fake.agent({ home: 'home-2', key: 'agent-2', state: 'work', since: 1, at: 1 })`);
     check(await page.evaluate('kept.isConnected'), '상태가 바뀔 뿐인데 쪽지를 다시 그립니다');
     await send('[]');
-    check(await page.evaluate(`!document.querySelector('.letter') && document.querySelector('.ropes').tagName === 'SPAN' && [...document.querySelectorAll('.badge')].every((b) => b.hidden)`), '끝난 뒤에도 줄이 남습니다');
+    check(await page.evaluate(`!document.querySelector('.letter') && !document.querySelector('.roads canvas') && [...document.querySelectorAll('.badge')].every((b) => b.hidden)`), '끝난 뒤에도 줄이 남습니다');
     return page;
   });
 
   test('기다리는 줄에도 일을 맡은 쪽이 보이고, 다섯 글자 이름이 잘리지 않는다', async () => {
     const page = await openPage('demo/index.html?bots=2', { still: true });
-    const rope = (from, to) => page.evaluate(`fake.letters([{ n: 1, id: 'm1', from: 'home-${from}', to: 'home-${to}', kind: 'ask', at: Date.now() - 60000 }]), Promise.resolve().then(() => { const c = document.querySelector('.ropes'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let sum = 0; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) { sum += (i >> 2) % c.width; n += 1; } return sum / n; })`);
+    const rope = (from, to) => page.evaluate(`(async () => { fake.letters([{ n: 1, id: 'm1', from: 'home-${from}', to: 'home-${to}', kind: 'ask', at: Date.now() - 60000 }]); await 0; await 0; return document.querySelector('.roads canvas').toDataURL(); })()`);
     check(await rope(0, 1) !== await rope(1, 0), '누가 맡겼는지 줄에서 알 수 없습니다');
     await page.evaluate(`fake.place({ home: 'home-0', name: '우체통지기' })`);
     check(await page.evaluate(`(() => { const p = document.querySelector('[data-bot="r1"] .plate'); return p.scrollWidth <= p.clientWidth && p.parentNode.title.startsWith('우체통지기'); })()`), '다섯 글자 이름이 잘립니다');

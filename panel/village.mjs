@@ -1,4 +1,4 @@
-// The people of the alley and what they are doing. No drawing, no storage, no Orca: plain data in, plain data out.
+// The people of the village and what they are doing. No drawing, no storage, no Orca: plain data in, plain data out.
 // A source of statuses (see sources/) calls agent, roster, place and gone, and letters if it knows what bots send each other.
 // This finds out what is new and tells every new thing once as a fact. What the town makes of it is in rules.mjs.
 // Whatever only answers a question changes nothing in data, so a page may ask as often as it likes.
@@ -42,7 +42,7 @@ export function createVillage(data = emptyVillage()) {
   // The team of a bot: chosen by hand ('none': on its own), or else the one that came from its talk.
   const teamOf = ({ team, auto }) => (team === 'none' ? null : team ?? auto ?? null);
   const membersOf = (team) => data.residents.filter((resident) => teamOf(resident) === team);
-  // A team as it is kept. roof: its place in the alley and its colours, the same as long as it exists.
+  // A team as it is kept. roof: its place in the village and its colours, the same as long as it exists.
   function keepTeam(team) {
     const kept = (data.teams ??= {})[team] ??= {};
     if (kept.roof === undefined) {
@@ -82,7 +82,7 @@ export function createVillage(data = emptyVillage()) {
       else if (!now || (resident.leaning?.team === team && time - resident.leaning.at >= SETTLE)) {
         resident.auto = team;
         delete resident.leaning;
-        // Told once in the alley. A team that has only just begun is no news.
+        // Told once in the village. A team that has only just begun is no news.
         if (before.has(team) && team) data.moves = [resident.id, ...(data.moves ?? []).filter((id) => id !== resident.id)];
       } else if (resident.leaning?.team !== team) resident.leaning = { team, at: time };
     }
@@ -119,11 +119,13 @@ export function createVillage(data = emptyVillage()) {
 
   // One home can hold several agents: one that waits is enough to knock, one that works is enough for a light.
   // since: when the first of those began, null when not told. pane: where that one is, to open its chat.
+  // At rest since is when the last one ended.
   function doing(home) {
     const here = [...now.values()].filter((agent) => agent.home === home);
     const status = ['wait', 'work'].find((one) => here.some(({ state }) => state === one)) ?? 'rest';
     const [first] = here.filter(({ state }) => state === status).sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity));
-    return { status, since: first?.since ?? null, pane: first?.pane ?? null };
+    const rested = status === 'rest' ? Math.max(...here.map((agent) => agent.since ?? 0), 0) || null : null;
+    return { status, since: first?.since ?? rested, pane: first?.pane ?? null };
   }
 
   // A bot can end a hundred works in a day. Those that end alike within an hour are one note.
@@ -171,7 +173,7 @@ export function createVillage(data = emptyVillage()) {
     else resident.helped = both(resident.helped, [id]);
   }
 
-  // One finished work counts once, however often it is reported and even when the alley was closed meanwhile.
+  // One finished work counts once, however often it is reported and even when the village was closed meanwhile.
   // since: when the agent entered this state, null when not told. at: when that was reported.
   function finish({ home, key, state, since, at: reported, outcome = null, pane }, listed) {
     const before = data.seen[key];
@@ -224,11 +226,11 @@ export function createVillage(data = emptyVillage()) {
     // [{ n, id, from, to, kind: 'ask' | 'hand' (nothing comes back) | 'answer', at, of }]
     // n only grows. from and to are homes. of: the id of what an answer answers.
     letters(list, time = Date.now()) {
-      const heard = data.heard ?? Infinity; // whatever was sent before the first look is no work of this alley
+      const heard = data.heard ?? Infinity; // whatever was sent before the first look is no work of this village
       const last = list.at(-1);
       // Orca began to number from the start again: everything newer than the last look is new.
       const again = last && last.n < (data.counted ?? 0) && last.at > (data.countedAt ?? Infinity);
-      const counted = again ? -1 : data.counted ?? 0; // unlike the work of this alley, talk from before it counts for the teams
+      const counted = again ? -1 : data.counted ?? 0; // unlike the work of this village, talk from before it counts for the teams
       const missed = new Set(again ? [] : data.missed); // numbers of messages that came before both bots were known
       const isNew = ({ n, at: sent }) => (again ? sent > data.countedAt : n > counted || missed.has(n));
       asked = [];
@@ -298,7 +300,7 @@ export function createVillage(data = emptyVillage()) {
       for (const resident of data.residents) if (resident.team === team || (resident.team && resident.auto === team)) delete resident.team;
       settle();
     },
-    // In the order they stand in the alley. hand: the owner changed it, back: there is something automatic to go back to.
+    // In the order they stand in the village. hand: the owner changed it, back: there is something automatic to go back to.
     teams: () => [...new Set(data.residents.map(teamOf).filter(Boolean))].map((team) => {
       const { roof, name } = data.teams[team];
       return {

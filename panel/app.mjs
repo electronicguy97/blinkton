@@ -1,5 +1,6 @@
 // Puts the parts together: a source reports to the village, the store keeps it, and the view draws it.
-import { shownOf } from './rules.mjs';
+import { createOutings } from './outings.mjs';
+import { lotsOf, shownOf } from './rules.mjs';
 import { createVillage } from './village.mjs';
 import { keeper, openStore } from './store.mjs';
 import { createView } from './view.mjs';
@@ -68,16 +69,23 @@ export async function startApp(root, source, storage) {
       show();
     },
   });
+  const outings = createOutings();
+  let asked = false; // whether everybody was asked what they do. Until then nobody is seen outside.
   let soon;
   // Everything there is to see, put together only when somebody sees it.
   function look() {
     const talks = village.talks();
     clearTimeout(soon);
     if (talks.some(({ phase }) => phase !== 'wait')) soon = setTimeout(draw, 5000); // a letter arrives
+    const hour = hourOf(new Date(), sky === 'fast');
+    const people = village.people();
+    const lots = lotsOf(village.data);
+    // The newest place first, so somebody sits where something is new.
+    const out = outings(asked ? people : [], [...lots.filter(({ full }) => full).reverse().map(({ id }) => ({ id, seats: 1 })), { id: 'square', seats: 2 }], hour);
     return {
-      hour: hourOf(new Date(), sky === 'fast'), sky, first, cleared: village.data.cleared, grown: shownOf(village.data),
+      hour, sky, first, lots, out, cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', lost && 'lost'].filter(Boolean),
-      people: village.people(), teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
+      people, teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
     };
   }
   // Orca tells many things at once: they are drawn and saved together, as soon as all of them are told.
@@ -106,4 +114,6 @@ export async function startApp(root, source, storage) {
   minute();
   setInterval(minute, 60000);
   await source.start(report, village.homes(), village.unnamed());
+  asked = true;
+  draw();
 }
