@@ -153,9 +153,10 @@ async function savesIn(storage, known = new Map()) {
   for (const name of names) if (!known.has(name)) known.set(name, await getHead(storage, name));
   const all = names.map((name) => known.get(name)).filter(valid);
   all.torn = all.length < names.length;
-  const older = new Set(all.flatMap(({ past }) => past)); // whatever the clock said
-  const rank = ({ check }) => Number(older.has(check));
-  return all.sort((a, b) => rank(a) - rank(b) || (rank(a) ? 0 : b.time - a.time) || b.revision - a.revision);
+  // Whatever the clock said, one is not older than those it goes on from.
+  const times = new Map(all.map(({ check, time }) => [check, time]));
+  const since = new Map(all.map(({ check, time, past }) => [check, Math.max(time, ...past.map((one) => times.get(one) ?? 0))]));
+  return all.sort((a, b) => since.get(b.check) - since.get(a.check) || b.revision - a.revision);
 }
 
 // The village the head tells of, or else the newest one that is whole, or else what is left of one. Out: { data, and for a
@@ -312,9 +313,10 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   }
   // What another panel saved while this one wrote its head: it was written over. began: when this one did, from: what it went on from.
   async function writtenOver(began, from) {
+    const at = await getHead(storage, HEAD); // before the look, so what is saved from here on is noticed
     for (const one of await savesIn(storage, lists)) if ((one.time >= began || one.past[0] === from?.check) && !mine.has(one.check)) {
       const found = await read(storage, one);
-      if (found) return { ...found, at: await getHead(storage, HEAD), failed: one.revision };
+      if (found) return { ...found, at, failed: one.revision };
     }
     return null;
   }

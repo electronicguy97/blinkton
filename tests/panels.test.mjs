@@ -735,4 +735,67 @@ export default (test) => {
     const { residents: [x, y] } = await read(storage);
     assert.deepEqual([x.notes.length, y.nick], [1, '늦은']);
   });
+
+  test('덮은 것을 되살리는 사이에 다른 패널이 또 저장해도 둘 다 남는다', async () => {
+    const [storage] = await two();
+    const a = await panel(storage, () => 0);
+    let step = null;
+    let came;
+    let go;
+    const hold = () => { const here = new Promise((done) => { came = done; }); return here; };
+    let open = new Promise((done) => { go = done; });
+    const b = await panel({
+      ...storage,
+      async get(key) {
+        const value = await storage.get(key);
+        if ((step === 'check' && key === 'v2.head' && value.revision !== base) || (step === 'read' && key.startsWith('v2.notes.'))) { step = null; came(); await open; }
+        return value;
+      },
+    }, () => 0);
+    const base = storage.values['v2.head'].revision;
+    b.village.call('r2', '늦은');
+    step = 'check';
+    let here = hold();
+    const saving = b.save();
+    await here;
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    step = 'read';
+    here = hold();
+    const first = go;
+    open = new Promise((done) => { go = done; });
+    first();
+    await here;
+    a.village.agent(work('x', 2, 'failed'));
+    await a.save(); // and is closed
+    go();
+    await saving;
+    await b.save(true);
+    const { residents: [x, y] } = await read(storage);
+    assert.deepEqual([x.notes.length, y.nick], [2, '늦은']);
+  });
+
+  test('머리가 된 적 없는 첫 시도보다 나중에 저장한 온전한 판이 먼저 열린다', async () => {
+    const [storage] = await two();
+    const a = await panel(storage, () => 0);
+    let came;
+    let go;
+    const here = new Promise((done) => { came = done; });
+    const open = new Promise((done) => { go = done; });
+    let wait = true;
+    const b = await panel({ ...storage, async set(key, value) { await storage.set(key, value); if (wait && key.startsWith('v2.save.')) { wait = false; came(); await open; } } }, () => 0);
+    b.village.call('r2', '늦은');
+    const saving = b.save();
+    await here;
+    await new Promise((done) => setTimeout(done, 20));
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    go();
+    await saving;
+    const { pages, revision } = storage.values['v2.head'];
+    assert.equal(pages.town[0], revision);
+    storage.values[`v2.town.0.${revision}`] = '{';
+    const { residents: [x], mended } = await read(storage);
+    assert.deepEqual([x.notes.length, mended.how], [1, 'some']);
+  });
 };

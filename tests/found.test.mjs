@@ -502,4 +502,15 @@ export default (test, openPage) => {
       for (const state of ['work', 'wait', 'rest']) drawWindow(mended, state, 0);
     }
   });
+
+  test('목록에만 끝난 시각이 없고 알림이 뒤에 와도 실패로 남는다', () => {
+    for (const works of [false, true]) for (const late of [2000, 3000, 20000]) for (const outcome of ['failed', 'stopped']) {
+      const village = made(['A']);
+      if (works) village.agent({ home: 'A', key: 's', pane: 'p', state: 'work', since: T - 60000, at: T - 60000 });
+      for (const more of [0, 10]) village.roster('A', [{ key: 's', state: 'done', since: null, at: T + late + more }]);
+      for (const more of [50, 90]) village.agent({ home: 'A', key: 's', pane: 'p', state: 'done', outcome, since: T, at: T + late + more });
+      village.collect(T + 3 * 86400000);
+      check(say(village.notes('r1')) === `${outcome}1p`, `${late}ms 뒤 쪽지가 ${say(village.notes('r1'))}`);
+    }
+  });
 };

@@ -244,7 +244,7 @@ export function createVillage(data = emptyVillage()) {
     // A list and an event can tell a little different times of one work.
     const ended = before?.since ?? before?.at;
     // It may be told only after the next work of the same agent began.
-    const isSameWork = done && (before?.done ? (since == null ? reported - ended < FRESH : Math.abs(since - ended) <= SLACK) : since != null && since < before?.at && Math.abs(since - before.since) <= SLACK);
+    const isSameWork = done && (before?.done ? (since == null ? reported - ended < FRESH : Math.abs(since - ended) <= (before.vague ? FRESH : SLACK)) : since != null && since < before?.began && Math.abs(since - before.since) <= SLACK);
     const isLate = isSameWork && !before.done;
     const { notes } = at(home);
     const blank = notes.filter((note) => !note.outcome);
@@ -286,7 +286,7 @@ export function createVillage(data = emptyVillage()) {
       ? !before.done || (since !== null && since > before.at + SLACK)
       : !listed && (isSameWork ? ended : since) != null && reported - (isSameWork ? ended : since) < FRESH;
     const { listed: wasListed, unknown: wasUnknown } = before ?? {};
-    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(!done && before && { since: ended, ...(before.mark && { mark: before.mark }), ...(wasListed && { listed: true }), ...(wasUnknown && { unknown: true }) }), ...(done && { since: isSameWork ? ended : since ?? reported }), ...(done && (since == null || old || (isSameWork && before.mark)) && { mark }), ...(done && !outcome && (isNew || (before?.done && wasUnknown)) && { unknown: true }), ...(done && listed && (!before || (before.done && wasListed)) && { listed: true }) };
+    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(!done && since != null && { began: since }), ...(done && (since == null ? !isSameWork || before.vague : isSameWork && before.vague) && { vague: true }), ...(!done && before && { since: ended, ...(before.mark && { mark: before.mark }), ...(wasListed && { listed: true }), ...(wasUnknown && { unknown: true }) }), ...(done && { since: isSameWork ? ended : since ?? reported }), ...(done && (since == null || old || (isSameWork && before.mark)) && { mark }), ...(done && !outcome && (isNew || (before?.done && wasUnknown)) && { unknown: true }), ...(done && listed && (!before || (before.done && wasListed)) && { listed: true }) };
     const keys = Object.keys(data.seen);
     if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
     if (!done || !isNew || outcome === 'superseded') return;
