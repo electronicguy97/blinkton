@@ -1,5 +1,6 @@
 // The statuses against a stand-in for Orca that sends what Orca 1.4.321 sends, without the worker. The real one is not touched.
 import { check } from './browser.mjs';
+import { openStore } from '../panel/store.mjs';
 
 const TITLE = '비밀 대화 제목';
 const STAND_IN = (more = '') => `{
@@ -120,9 +121,83 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('저장이 느리거나 실패해도 마지막에 고른 언어와 하늘이 남고, 같은 것을 겹쳐 저장하지 않는다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`const set = orca.storage.set; window.held = []; window.sets = [];
+      orca.storage.set = (key, value) => { if (key === 'village') return set(key, value); sets.push(value); if (!window.slow) return window.full ? Promise.reject(new Error('full')) : set(key, value);
+        return new Promise((ok, no) => { held.push((fails) => (fails ? no(new Error('full')) : ok(set(key, value)))); }); };`) });
+    const pick = (one) => page.evaluate(`document.querySelector('[data-choice="${one}"]').click()`);
+    const saved = (key) => page.evaluate(`JSON.parse(localStorage.getItem('${key}'))`);
+    await page.press('[data-tab="setup"]');
+    await page.evaluate('window.full = true');
+    await pick('en');
+    await page.until(`!!document.querySelector('.trouble')`, '알리지 않습니다');
+    await page.evaluate('window.full = false');
+    await pick('ko');
+    await pick('fast');
+    await page.evaluate(`tell('folder:1', 's1', 'working'); new Promise((done) => setTimeout(done, 100))`);
+    check(await saved('language') === 'ko' && await saved('sky') === 'fast' && await page.evaluate(`!document.querySelector('.trouble')`), `실패했던 ${await saved('language')}가 새로 고른 것을 덮습니다`);
+    // The answer to the first choice comes after the second one was made, and it is a no.
+    await page.evaluate('window.slow = true; sets.length = 0');
+    await pick('en');
+    await pick('ko');
+    await page.evaluate(`for (let i = 0; i < 30; i += 1) tell('folder:1', 's1', i % 2 ? 'working' : 'waiting')`);
+    check(await page.evaluate('held.length') === 1, `한 번에 ${await page.evaluate('held.length')}번 저장합니다`);
+    await page.evaluate(`slow = false; held.shift()(true); new Promise((done) => setTimeout(done, 100))`);
+    await page.evaluate(`tell('folder:1', 's1', 'working'); new Promise((done) => setTimeout(done, 100))`);
+    check(await saved('language') === 'ko' && await page.evaluate(`!document.querySelector('.trouble')`), '늦은 실패 뒤에 옛 언어가 남습니다');
+    return page;
+  });
+
+  test('동네를 저장하는 사이에 일어난 일이 저장되지 않은 알림을 지우지 않는다', async () => {
+    let answer;
+    let sets = 0;
+    const store = await openStore({ get: async () => null, set: () => { sets += 1; return new Promise((ok, no) => { answer = (fails) => (fails ? no(new Error('full')) : ok()); }); } });
+    const said = [];
+    for (const cleared of [1, 2]) store.save({ version: 1, cleared }).then(() => said.push('저장'), () => said.push('실패'));
+    await new Promise((done) => { setTimeout(done, 20); });
+    check(!said.length && sets === 1, `끝나기 전에 ${said}`);
+    answer(true);
+    await new Promise((done) => { setTimeout(done, 20); });
+    check(said.join() === '실패,실패', `저장이 실패했는데 ${said}`);
+    const last = store.save({ version: 1, cleared: 2 });
+    await new Promise((done) => { setTimeout(done, 20); });
+    answer(false);
+    await last;
+    check(sets === 2, '실패한 것을 다시 저장하지 않습니다');
+  });
+
+  test('같은 집을 겹쳐 물어도 옛 대답이 새 대답을 덮지 않고, 한 집에 알림이 몰려도 다른 집을 묻는다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`const real = orca.host.call; window.held = []; orca.host.call = async (...a) => { const answer = structuredClone(await real(...a)); if (window.slow) await new Promise((r) => { held.push(r); }); return answer; };`) });
+    await page.evaluate(`running['folder:1'] = []; window.slow = true; look('folder:1', '대장')`);
+    await page.until('held.length === 1', '묻지 않습니다');
+    await page.evaluate(`running['folder:1'] = [${JSON.stringify(row('s1', 'waiting', 1))}]; look('folder:9', '딴 곳'); look('folder:1', '대장'); slow = false; new Promise((done) => setTimeout(done, 100))`);
+    await page.evaluate(`held.forEach((go) => go()); new Promise((done) => setTimeout(done, 200))`);
+    check((await seen(page)).startsWith('대장:wait'), `늦게 온 빈 대답 뒤에 ${await seen(page)}`);
+    // Every answer about folder:1 is overtaken by an event.
+    await page.evaluate(`running['folder:2'] = [${JSON.stringify(row('s1', 'waiting', 1))}]; asked.length = 0; const slowly = orca.host.call;
+      orca.host.call = async (method, input) => { const answer = await slowly(method, input); if (input.workspaceId === 'folder:1' && asked.length < 40) tell('folder:1', 's1', 'waiting'); return answer; };
+      look('folder:1', '대장'); look('folder:2', '별이')`);
+    await page.until(`asked.includes('agents.list folder:2')`, '다른 집을 묻지 않습니다');
+    check(await page.evaluate(`asked.indexOf('agents.list folder:2')`) <= 2, `다른 집을 ${await page.evaluate(`asked.indexOf('agents.list folder:2')`)}번 뒤에 묻습니다`);
+    return page;
+  });
+
+  test('차례를 기다리던 집을 지우면 묻지 않고, 되살아나지 않는다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`const real = orca.host.call; window.held = []; orca.host.call = async (...a) => { const answer = structuredClone(await real(...a)); if (window.slow) await new Promise((r) => { held.push(r); }); return answer; };`) });
+    await page.evaluate(`look('identity:1', '작업'); tell('identity:1', 's1', 'working'); tell('identity:1', 's1', 'done', { outcome: 'success' }); look('folder:1', '대장'); localStorage.setItem('running', JSON.stringify({ 'folder:1': [], 'identity:1': [${JSON.stringify(row('s1', 'waiting', 1))}] }))`);
+    await page.evaluate(`new Promise((done) => setTimeout(done, 100))`);
+    await page.cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.slow = true;' });
+    await page.go('tests/statuses.html');
+    const first = await page.evaluate(`asked[0].split(' ')[1]`);
+    const other = first === 'folder:1' ? 'identity:1' : 'folder:1';
+    await page.evaluate(`running['${other}'] = [${JSON.stringify(row('s1', 'waiting', 1))}]; emit('workspace.removed', { workspaceId: 'x', workspaceListId: '${other}', kind: 'worktree', path: '' }); slow = false; held.forEach((go) => go()); new Promise((done) => setTimeout(done, 200))`);
+    check(!(await page.evaluate('asked.join()')).includes(other) && !(await seen(page)).includes('새 봇'), `지운 집을 묻습니다: ${await page.evaluate('asked.join()')}, ${await seen(page)}`);
+    return page;
+  });
+
   test('저장된 언어가 모르는 값이어도 패널이 열린다', async () => {
-    for (const word of ['constructor', '__proto__', 'fr']) {
-      const page = await openPage('panel/index.html', { language: null, before: `localStorage.setItem('language', '"${word}"'); ${STAND_IN(`orca.plugin = { request: async () => [] };`)}` });
+    for (const word of ['"constructor"', '"__proto__"', '"fr"', '{"toString":null}', '7']) {
+      const page = await openPage('panel/index.html', { language: null, before: `localStorage.setItem('language', '${word}'); ${STAND_IN(`orca.plugin = { request: async () => [] };`)}` });
       check(await page.text('[data-tab="alley"] span') === 'Alley', `${word}이면 탭에 글이 없습니다`);
       check(!page.problems.length, page.problems.join());
       await page.close();

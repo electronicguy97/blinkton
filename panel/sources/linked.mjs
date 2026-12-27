@@ -15,6 +15,7 @@ export function linkedSource(orca) {
       const known = new Set(homes);
       const settled = new Set(homes.filter((home) => !unnamed.includes(home))); // have their look, which only the owner changes
       const met = new Map(); // home to when it was first seen here
+      const looking = new Set(); // for every list of places on its way, the homes removed since it was asked for
       let failed = false; // the last look at the letters
       let timer = null;
       let looked = 0;
@@ -23,13 +24,18 @@ export function linkedSource(orca) {
       // Which agent works in a project: claude, codex and so on.
       const kindIn = (home) => orca.host.call('agents.list', { workspaceId: home }).then(({ agents }) => agents[0]?.agent, () => undefined);
       async function places() {
+        const gone = new Set();
+        looking.add(gone);
+        try { await placesBut(gone); } finally { looking.delete(gone); }
+      }
+      async function placesBut(gone) {
         const all = (await orca.plugin.request('places')).filter(({ home, here }) => here || known.has(home));
         const fresh = all.filter(({ home }) => !settled.has(home));
         const bots = fresh.filter(({ bot }) => bot).map(({ home }) => home);
         const traits = bots.length ? await orca.plugin.request('traits', { homes: bots }).catch(() => ({})) : {};
         const kinds = new Map();
         for (const { home, bot } of fresh) if (!bot) kinds.set(home, await kindIn(home));
-        for (const { home, name, bot } of all) {
+        for (const { home, name, bot } of all.filter((place) => !gone.has(place.home))) {
           const found = !known.has(home);
           known.add(home);
           if (!met.has(home)) met.set(home, Date.now());
@@ -47,9 +53,9 @@ export function linkedSource(orca) {
         } catch { failed = true; }
         report.lost(failed);
         timer = null;
-        if (told > looked - SOON / 2) wait(); // its message may not have been written yet
+        if (looked - told < SOON) wait(); // its message may not have been written yet
       }
-      function wait() { timer ??= setTimeout(look, Math.max(SOON, looked + APART - Date.now())); }
+      function wait() { timer ??= setTimeout(look, Math.max(SOON + 100, looked + APART - Date.now())); }
       function soon() {
         told = Date.now();
         wait();
@@ -64,14 +70,23 @@ export function linkedSource(orca) {
       await statuses.start({
         ...report,
         agent(event) {
-          if (!known.has(event.home)) { known.add(event.home); places().catch(() => {}); }
+          const found = !known.has(event.home);
+          if (found) { known.add(event.home); places().catch(() => {}); }
           report.agent(event);
+          if (found) statuses.ask(event.home); // more may run in it than the one that was heard of
           soon();
         },
         // The owner looks at a workspace. Only places() knows whether it is a bot, and what its guide says.
         place(event) {
           if (settled.has(event.home)) report.place(event);
           else places().catch(() => {});
+        },
+        gone(home) {
+          for (const gone of looking) gone.add(home);
+          known.delete(home);
+          settled.delete(home);
+          met.delete(home);
+          report.gone(home);
         },
         // Looking at a project where nothing runs is no reason for a window.
         roster(home, agents) {

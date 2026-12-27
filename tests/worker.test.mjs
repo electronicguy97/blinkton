@@ -295,7 +295,7 @@ export default (test, openPage) => {
       return (await asks.places()).map(({ bot, here }) => `${Number(bot)}${Number(here)}`).join();
     };
     check(await places([['C:\\Users\\a b\\.orca\\bots\\bot-1'], ['/Users/a/.orca/bots/bot-1'], ['/home/a/.orca/bots/my bot'], ['/home/a/.orca/bots'], ['/Users/a/orca/bots/x'], ['/Users/a/shop', 'working'], ['/Users/a/shop2', 'permission'], ['/Users/a/shop3', 'done'], ['/Users/a/shop4', 'inactive']]) === '11,11,11,00,00,01,01,00,00', '봇의 폴더나 일하는 곳을 잘못 알아봅니다');
-    check(await places([['/Users/a/.orca/bots/bot-1/'], ['C:\\Users\\a\\.orca\\bots\\bot-1\\'], ['/Users/a/.orca/bots/'], ['/Users/a/.orca/bots/bot-1/work/']]) === '11,11,00,00', '끝에 구분자가 있는 봇의 폴더를 알아보지 못합니다');
+    check(await places([['/Users/a/.orca/bots/bot-1/'], ['C:\\Users\\a\\.orca\\bots\\bot-1\\'], ['/Users/a/.orca/bots/'], ['/Users/a/.orca/bots/bot-1/work/'], ['/Users/a/.orca/bots/.'], ['/Users/a/.orca/bots/../'], ['/Users/a/.orca/bots/.b']]) === '11,11,00,00,00,00,11', '끝에 구분자가 있는 봇의 폴더를 알아보지 못합니다');
     check(await places([['/Users/a/shop', 'done'], ['/Users/a/shop2', 'active'], ['/Users/a/shop3']]) === '01,00,00', '봇이 없을 때 에이전트가 보이지 않습니다');
   });
 
@@ -408,12 +408,26 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('첫 알림으로 알게 된 집도 그 집의 다른 대화를 묻고, 지우기 전에 떠난 목록은 지운 봇을 되살리지 않는다', async () => {
+    const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`window.lists = []; orca.host.call = async (method, { workspaceId }) => { lists.push(workspaceId); return { agents: workspaceId === 'folder:4' ? [{ sessionId: 'other', agent: 'claude', state: 'waiting', stateStartedAt: 1 }] : [] }; };
+      const ask = orca.plugin.request; window.held = []; orca.plugin.request = async (name, input) => { const answer = await ask(name, input); if (window.slow && name === 'places') await new Promise((go) => { held.push(go); }); return answer; };
+      window.remove = (home) => on['workspace.removed']({ workspaceId: home, workspaceListId: home, kind: 'folder', path: '' });`) });
+    await page.until(`document.querySelectorAll('.home').length === 3 && lists.length === 3`, '창문이 없습니다');
+    await page.evaluate(`places.push({ home: 'folder:4', name: '새봇', bot: true, here: true }), tell('folder:4', 'done', 'success')`);
+    await page.until(`document.querySelector('[data-bot="r4"]')?.classList.contains('is-wait')`, '새 집의 다른 대화를 묻지 않습니다');
+    await page.evaluate(`slow = true; tell('folder:1', 'working'); tell('folder:1', 'done', 'success'); places.push({ home: 'folder:5', name: '또봇', bot: true, here: true }); tell('folder:5', 'working')`);
+    await page.until('held.length === 1', '이름을 묻지 않습니다');
+    await page.evaluate(`remove('folder:1'); remove('folder:2'); slow = false; held[0](); new Promise((done) => setTimeout(done, 300))`);
+    check(await names(page) === '대장,망치,새봇,또봇', `지운 뒤의 창문이 ${await names(page)}`);
+    return page;
+  });
+
   test('편지를 읽는 사이나 바로 앞에 온 알림이 있으면 한 번 더 읽어, 그때 온 답을 놓치지 않는다', async () => {
-    for (const when of ['during', 'before']) {
+    await Promise.all(['during', 'before', 'long before'].map(async (when) => {
       const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`const ask = orca.plugin.request; window.held = null;
         orca.plugin.request = async (name, input) => { const answer = await ask(name, input);
-          if (name === 'letters' && asked.filter((one) => one === name).length === 1) { if ('${when}' === 'before') return answer; await new Promise((go) => { held = go; }); } return answer; };
-        const later = window.setTimeout; window.setTimeout = (f, ms) => later(() => { if (f.name === 'look' && '${when}' === 'before' && !asked.includes('letters')) tell('folder:2', 'done', 'success'); f(); }, ms);
+          if (name === 'letters' && asked.filter((one) => one === name).length === 1) { if ('${when}' !== 'during') return answer; await new Promise((go) => { held = go; }); } return answer; };
+        const later = window.setTimeout; window.setTimeout = (f, ms) => later(() => { if (f.name === 'look' && '${when}' !== 'during' && !asked.includes('letters')) { tell('folder:2', 'done', 'success'); later(f, '${when}' === 'before' ? 0 : 1200); } else f(); }, ms);
         letters = [{ n: 1, id: 'm1', from: 'folder:1', to: 'folder:2', kind: 'ask', at: Date.now() - 60000 }];`) });
       const answer = `letters.push({ n: 2, id: 'm2', from: 'folder:2', to: 'folder:1', kind: 'answer', at: Date.now() - 30000, of: 'm1' })`;
       if (when === 'during') {
@@ -430,7 +444,7 @@ export default (test, openPage) => {
       check(await page.evaluate(`asked.filter((name) => name === 'letters').length`) === 2, `${when}: 조용해진 뒤에도 읽습니다`);
       check(!page.problems.length, page.problems.join());
       await page.close();
-    }
+    }));
   });
 
   test('봇이 없는 컴퓨터에서는 프로젝트의 에이전트가 그 이름과 종류로 산다', async () => {

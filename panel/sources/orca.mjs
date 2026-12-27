@@ -32,39 +32,45 @@ export function orcaSource(orca) {
   return {
     ask: (home) => ask(home), // what runs in a home that was found after the start
     async start(report, homes) {
-      const heard = new Map(); // home to the number of its events, to notice one that came while asking
       const keys = new Map(); // pane to the agent last heard from it
       const lit = new Set(); // homes where something still runs
       const unsure = new Set(); // homes that gave no answer
-      const removed = new Map(); // home to how often it was removed, to notice it while asking
+      const line = new Set(); // homes to ask about, one by one: a panel may not ask too much at once
+      let now = null; // the one asked about. null when its answer is old before it comes
+      let asking = null; // the promise that the line is empty
       let focus = '';
 
+      ask = (home) => {
+        if (now === home) now = null;
+        line.add(home);
+        return asking ??= askAll();
+      };
       // Titles and tasks come along in the answer. They are not looked at.
-      ask = async (home) => {
-        const before = heard.get(home);
-        const times = removed.get(home);
+      async function askAll() {
+        try { for (const home of line) await askOne(home); } finally { asking = null; } // one that comes again goes to the end
+      }
+      async function askOne(home) {
+        line.delete(home);
+        now = home;
         let agents = [];
+        let later = false;
         try {
           ({ agents } = await orca.host.call('agents.list', { workspaceId: home }));
-        } catch (error) {
-          if (LATER.includes(error.code)) {
-            if (removed.get(home) === times) unsure.add(home);
-            return;
-          }
-        }
-        if (removed.get(home) !== times) return;
-        if (heard.get(home) !== before) { await ask(home); return; }
+        } catch (error) { later = LATER.includes(error.code); }
+        if (now !== home) return;
+        now = null;
+        if (later) { unsure.add(home); return; }
         unsure.delete(home);
         const list = agents.map(({ sessionId, terminalId, agent, state, stateStartedAt }) => (
           { key: sessionId ?? terminalId ?? `${home} ${agent}`, state: STATE[state], since: stateStartedAt, at: stateStartedAt }));
         if (list.some(({ state }) => state !== 'done')) lit.add(home); else lit.delete(home);
         report.roster(home, list);
-      };
+      }
 
       orca.on('agent.status.changed', ({ workspaceListId, workspaceId, paneKey, terminalId, sessionId, state, receivedAt, mainAgent }) => {
         const home = workspaceListId ?? workspaceId;
         if (!home) return;
-        heard.set(home, (heard.get(home) ?? 0) + 1);
+        if (now === home) ask(home); // its answer may be from before this
         if (state !== 'done') lit.add(home);
         const key = sessionId ?? terminalId ?? paneKey;
         report.agent({ home, key, pane: paneKey, state: STATE[state], since: mainAgent?.stateStartedAt ?? null, at: receivedAt, outcome: OUTCOME[mainAgent?.outcome] ?? null });
@@ -83,14 +89,16 @@ export function orcaSource(orca) {
       });
       orca.on('workspace.removed', ({ workspaceListId, workspaceId }) => {
         const home = workspaceListId ?? workspaceId;
-        removed.set(home, (removed.get(home) ?? 0) + 1);
+        if (now === home) now = null;
+        line.delete(home);
         lit.delete(home);
         unsure.delete(home);
         report.gone(home);
       });
 
-      whileSeen(async () => { for (const home of new Set([...lit, ...unsure])) await ask(home); }); // a closed chat says nothing
-      for (const home of homes) await ask(home); // one by one: a panel may not ask too much at once
+      const askEach = (all) => Promise.all([...all].map(ask));
+      whileSeen(() => askEach(new Set([...lit, ...unsure]))); // a closed chat says nothing
+      await askEach(homes);
     },
   };
 }

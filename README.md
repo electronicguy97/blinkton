@@ -72,7 +72,7 @@ All of it is in [`worker/`](worker), about 170 lines.
 - Orca hands over the last 200 messages. While you cannot see the panel, Blinkton reads them at most once an hour (one or two `orca` commands), so on a very busy day some older messages are not counted.
 - Words in `SOUL.md` are understood in English and Korean. In any other language the look comes from the name.
 - It was made and tried on Windows. macOS and Linux are covered by tests of paths and commands only; nobody has run it there yet.
-- Work that ends while the panel is closed becomes a note the next time you open it, but only in a chat Blinkton already knew before. However often that chat ended, you get one note, for the last time, and it does not say whether the work succeeded. A chat that began and ended while the panel was closed gets no note.
+- Work that ends while the panel is closed becomes a note the next time you open it, but only in a chat that Blinkton already knew before and that Orca still lists. However often that chat ended, you get one note, for the last time, and it does not say whether the work succeeded. A chat that began and ended while the panel was closed gets no note.
 - A note opens the exact chat. If Orca can no longer tell which chat it was, the bot's workspace opens instead.
 
 ## Remove
