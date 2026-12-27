@@ -712,4 +712,27 @@ export default (test) => {
     storage.values['v2.head'] = {};
     assert.equal((await read(storage)).residents[0].notes.length, 1);
   });
+
+  test('먼저 저장을 시작한 다른 패널의 것을 덮어도 되살린다', async () => {
+    const [storage] = await two();
+    const [firstBridge, first] = gated(storage);
+    const [lateBridge, late] = gated(storage);
+    const a = await panel(firstBridge, () => 0);
+    const b = await panel(lateBridge, () => 0);
+    a.village.agent(work('x', 1, 'failed'));
+    let here = first.on('set', 'v2.head');
+    const one = a.save();
+    await here;
+    await new Promise((done) => setTimeout(done, 20));
+    b.village.call('r2', '늦은');
+    here = late.on('set', 'v2.head');
+    const other = b.save();
+    await here;
+    first.go();
+    await one; // and is closed
+    late.go();
+    await other;
+    const { residents: [x, y] } = await read(storage);
+    assert.deepEqual([x.notes.length, y.nick], [1, '늦은']);
+  });
 };

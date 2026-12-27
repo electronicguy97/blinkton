@@ -146,7 +146,7 @@ export default (test) => {
     const expected = await read(full);
     for (let i = 1; i <= full.changes.length; i += 1) for (const after of [false, true]) {
       const storage = memory(seed, i, after);
-      await assert.rejects(openStore(storage), /cut/);
+      assert.deepEqual(await read(storage), expected); // it opens, and the next save writes it
       assert.deepEqual(await read(memory(storage.values)), expected);
       assert.deepEqual((await old.openStore(storage)).data, seed.village);
     }
@@ -384,5 +384,23 @@ export default (test) => {
     storage.get = (key) => (key === `v2.notes.0.${pages.notes[0]}` ? JSON.parse('{') : get(key));
     const { residents, mended } = await read(storage);
     assert.deepEqual([residents.length, mended.how], [1, 'some']);
+  });
+
+  test('0.1의 자료를 읽지 못하거나 지금은 쓸 수 없어도 마을은 열리고, 읽지 못했으면 그렇다고 하며, 0.1의 자료는 그대로다', async () => {
+    for (const village of ['torn', 5, [1], {}]) {
+      const storage = memory({ village });
+      const { residents, mended } = await read(storage);
+      assert.deepEqual([residents.length, mended.how, storage.values.village], [0, 'all', village]);
+    }
+    const storage = memory({ village: town(2) });
+    const { set } = storage;
+    storage.set = async () => { throw new Error('disk full'); };
+    const store = await openStore(storage);
+    assert.equal(store.data.residents.length, 2);
+    await assert.rejects(store.save(store.data), /disk full/);
+    storage.set = set;
+    await store.save(store.data);
+    assert.equal((await read(storage)).residents.length, 2);
+    assert.ok(storage.values['v2.head']);
   });
 };

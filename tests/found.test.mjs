@@ -477,4 +477,29 @@ export default (test, openPage) => {
     for (const at of [T + 300000, T + 301000]) many.agent({ home: 'A', key: 'k0', pane: 'p', state: 'done', outcome: 'failed', since: T, at });
     check(many.notes('r1').map(({ outcome, count = 1 }) => `${outcome}${count}`).sort().join() === 'failed1,null40', `쪽지가 ${say(many.notes('r1'))}`);
   });
+
+  test('다음 일을 시작한 뒤에야 앞의 일이 실패였다고 알려져도 한 번만 세고, 하고 있는 일을 끝났다고 하지 않는다', () => {
+    for (const known of [true, false]) {
+      const village = made(['A']);
+      const event = (state, since, more) => village.agent({ home: 'A', key: 's', pane: 'p', state, since, at: since, ...more });
+      if (known) event('work', T - 60000);
+      village.roster('A', [{ key: 's', state: 'done', since: T, at: T }]);
+      event('work', T + 100);
+      for (const at of [T + 50, T + 200]) event('done', T + 5, { outcome: 'failed', at });
+      check(say(village.notes('r1')) === 'failed1p', `쪽지가 ${say(village.notes('r1'))}`);
+      event('done', T + 1500, { outcome: 'done' });
+      check(say(village.notes('r1')) === 'failed1p,done1p', `다음 일이 끝난 뒤 ${say(village.notes('r1'))}`);
+    }
+  });
+
+  test('모습의 칸이 빠졌어도 그릴 수 있다', async () => {
+    const { drawBot } = await import('../panel/art/villager.mjs');
+    const { drawHead, drawWindow } = await import('../panel/art/windows.mjs');
+    const whole = pickAmong('A', traits('A'), []);
+    for (const look of [{}, ...Object.keys(whole).map((part) => { const { [part]: _, ...rest } = whole; return rest; })]) {
+      const [{ look: mended }] = createVillage({ version: 2, next: 2, seen: {}, cleared: 0, residents: [{ id: 'r1', home: 'A', name: 'A', look, notes: [] }] }).people();
+      drawBot(mended, 'day'); drawHead(mended);
+      for (const state of ['work', 'wait', 'rest']) drawWindow(mended, state, 0);
+    }
+  });
 };

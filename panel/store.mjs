@@ -152,6 +152,7 @@ async function savesIn(storage, known = new Map()) {
   const names = (await storage.keys()).filter(isSave);
   for (const name of names) if (!known.has(name)) known.set(name, await getHead(storage, name));
   const all = names.map((name) => known.get(name)).filter(valid);
+  all.torn = all.length < names.length;
   const older = new Set(all.flatMap(({ past }) => past)); // whatever the clock said
   const rank = ({ check }) => Number(older.has(check));
   return all.sort((a, b) => rank(a) - rank(b) || (rank(a) ? 0 : b.time - a.time) || b.revision - a.revision);
@@ -165,8 +166,9 @@ async function load(storage, tries = 3) {
   const first = valid(at) ? at : null;
   const current = first && await read(storage, first);
   if (current) return { ...current, at };
-  const saves = (await savesIn(storage)).filter(({ check }) => check !== first?.check);
-  if (at == null && !saves.length) return { at }; // nothing was ever saved here
+  const all = await savesIn(storage);
+  const saves = all.filter(({ check }) => check !== first?.check);
+  if (at == null && !saves.length && !all.torn) return { at }; // nothing was ever saved here
   // It may have been a bad moment, or another panel saved meanwhile.
   if (tries > 1) {
     if (await isHead(storage, at)) await wait(1000);
@@ -176,7 +178,7 @@ async function load(storage, tries = 3) {
   const lost = first ? [first] : [];
   for (const one of saves) {
     const found = await read(storage, one);
-    if (found) return { ...found, at, failed, ...(lost.length && { lost }) };
+    if (found) return { ...found, at, failed, ...((lost.length || all.torn) && { lost }) };
     lost.push(one);
   }
   for (const one of lost) {
@@ -188,6 +190,8 @@ async function load(storage, tries = 3) {
   return { at, failed, lost };
 }
 
+// What stands in the place of a village of 0.1 or an earlier one.
+const isOld = (saved) => typeof saved === 'object' && !Array.isArray(saved) && Object.keys(saved).length > 0;
 const RACED = new Error('another panel saved meanwhile');
 const OVER = new Error('another panel was written over');
 
@@ -253,10 +257,16 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   const retire = (names) => { for (const name of names) if (!retired.has(name)) retired.set(name, performance.now() + spare); };
   let last = await load(storage);
   let data = last.data;
-  const unread = last.lost;
+  let unread = last.lost;
   let lost = unread && 'some';
   if (!data) {
-    const saved = await storage.get('village');
+    let saved = await getHead(storage, 'village');
+    for (let tries = 2; tries && saved != null && !isOld(saved); tries -= 1) { await wait(1000); saved = await getHead(storage, 'village'); }
+    if (saved != null && !isOld(saved)) { // it stays as it is
+      saved = null;
+      unread ??= [];
+      lost = 'some';
+    }
     if (Number.isFinite(saved?.version) && saved.version !== 1) throw new Error(`village version ${saved.version}`);
     if (saved == null) {
       data = { ...emptyVillage(), version: 2 };
@@ -266,8 +276,8 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       const parts = split(data);
       checkMigration(saved, join(parts));
       try { last = await write(storage, last, parts, retire, jump); } catch (error) {
-        if (error !== RACED) throw error;
-        last = await load(storage); // another panel was first
+        // Another panel was first, or it cannot be written now: then the first save tries again.
+        last = error === RACED ? await load(storage) : {};
         data = last.data ?? data;
       }
     }
@@ -283,25 +293,26 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
 
   const lists = new Map(); // see savesIn
   const mine = new Set([last.head?.check, ...(last.head?.past ?? [])]); // heads whose changes are in this panel
+  if (!last.head) last = null;
   let next = 0;
   let pending;
   let writing;
   const same = (a, b) => PARTS.every((part) => a[part] === b?.[part]);
-  let current = last.head?.check; // the save this panel went on from last
+  let current = last?.head?.check; // the save this panel went on from last
   // When no village can be read any more, the one in this panel is written anew and whole. So it is when the head is broken
   // and the newest save does not go on from what this panel knows: then this one knows more.
   async function reload(job) {
     const found = await load(storage);
-    if (found.head && found.head.check !== found.at?.check && !mine.has(found.head.check) && !found.head.past.includes(current)) {
+    if (found.head && found.head.check !== found.at?.check && !mine.has(found.head.check) && current && !found.head.past.includes(current)) {
       found.lost = [...(found.lost ?? []), found.head];
       delete found.head;
     }
     if (job.log && found.lost?.some(({ check }) => !mine.has(check))) await tellLost(job.data, 'some', found.lost).catch(() => {});
     return found.head || !found.failed ? found : { at: found.at, failed: found.failed, lost: found.lost };
   }
-  // What another panel saved while this one wrote its head: it was written over. began: when this one did.
-  async function writtenOver(began) {
-    for (const one of await savesIn(storage, lists)) if (one.time >= began && !mine.has(one.check)) {
+  // What another panel saved while this one wrote its head: it was written over. began: when this one did, from: what it went on from.
+  async function writtenOver(began, from) {
+    for (const one of await savesIn(storage, lists)) if ((one.time >= began || one.past[0] === from?.check) && !mine.has(one.check)) {
       const found = await read(storage, one);
       if (found) return { ...found, at: await getHead(storage, HEAD), failed: one.revision };
     }
@@ -314,6 +325,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
     const done = () => { current = last.head?.check; if (last.head) job.log?.wrote(mark, last.head.check); job.log?.kept(mark); };
     take();
     let began;
+    let from;
     for (let tries = job.log ? 6 : 3; ; tries -= 1) {
       try {
         // A failed call may have reached storage before its reply was lost.
@@ -332,10 +344,11 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         if (isThere && same(job.parts, last.parts)) { done(); return; }
         next = performance.now() + rest();
         began = Date.now();
+        from = last.head;
         last = await write(storage, last, job.parts, retire, jump, ({ check }) => { mine.add(check); job.log?.wrote(mark, check); });
         if (!job.log) return;
         if (last.late) {
-          const over = await writtenOver(began);
+          const over = await writtenOver(began, from);
           if (over) { last = over; throw OVER; }
         }
         // One that asked just before this was written may write over it. Panels hear the same things at the same moment, so

@@ -9,6 +9,7 @@ import { choicesOf, choose, dayOf, finished, happen, lotsOf, orderOf, paperOf, s
 import { groupsOf, pairOf } from './teams.mjs';
 import { t } from './words.mjs';
 
+const NEEDED = ['colour', 'second', 'head', 'eyeColour', 'wall', 'lamp']; // nobody can be drawn without these
 const FRESH = 60000; // an agent first met when done has only just finished if it ended within this
 const SLACK = 2000; // the clocks of a list and of an event differ a little
 const STRETCH = 60 * 60000; // works that end within this of the first share a note
@@ -242,13 +243,15 @@ export function createVillage(data = emptyVillage()) {
     const done = state === 'done';
     // A list and an event can tell a little different times of one work.
     const ended = before?.since ?? before?.at;
-    const isSameWork = done && before?.done && (since == null ? reported - ended < FRESH : Math.abs(since - ended) <= SLACK);
+    // It may be told only after the next work of the same agent began.
+    const isSameWork = done && (before?.done ? (since == null ? reported - ended < FRESH : Math.abs(since - ended) <= SLACK) : since != null && since < before?.at && Math.abs(since - before.since) <= SLACK);
+    const isLate = isSameWork && !before.done;
     const { notes } = at(home);
     const blank = notes.filter((note) => !note.outcome);
     // Notes of 0.1 have marks of their own.
     const old = isSameWork && before.since === undefined && blank.flatMap(({ works }) => works).find(([, time]) => time === before.at)?.[0];
     const mark = isSameWork ? before.mark ?? (old || markOf(key, ended)) : markOf(key, since ?? (listed && before ? `after ${before.at}` : reported));
-    const isKnown = done && outcome && outcome !== 'superseded' && (again || before?.done);
+    const isKnown = done && outcome && outcome !== 'superseded' && (again || before?.done || isLate);
     const unsure = isKnown && (blank.find((note) => marksOf(note).includes(mark)) ??
       (isSameWork && before.unknown && blank.find((note) => !isWhole(note) && note.from <= ended && ended <= note.at))); // one of so many that its mark is gone
     const unread = done && outcome && outcome !== 'superseded' && data.put?.includes(`${mark}?`);
@@ -270,11 +273,20 @@ export function createVillage(data = emptyVillage()) {
       return;
     }
     if (again && (done ? isPut(mark) || notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
+    if (isLate) {
+      if (before.listed && spoiled(outcome) && !isPut(mark)) {
+        delete before.listed;
+        write(at(home), outcome, reported, pane, mark);
+        happen(data, { type: 'work.ended', bot: at(home).id, outcome, at: reported });
+      }
+      return;
+    }
     // At the start a list can come before the event that tells how the work ended: then nothing was made of it yet.
     const isNew = before && !(isSameWork && before.listed && !listed)
       ? !before.done || (since !== null && since > before.at + SLACK)
       : !listed && (isSameWork ? ended : since) != null && reported - (isSameWork ? ended : since) < FRESH;
-    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(done && { since: isSameWork ? ended : since ?? reported }), ...(done && (since == null || old || (isSameWork && before.mark)) && { mark }), ...(done && !outcome && (isNew || before?.unknown) && { unknown: true }), ...(done && listed && (!before || before.listed) && { listed: true }) };
+    const { listed: wasListed, unknown: wasUnknown } = before ?? {};
+    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(!done && before && { since: ended, ...(before.mark && { mark: before.mark }), ...(wasListed && { listed: true }), ...(wasUnknown && { unknown: true }) }), ...(done && { since: isSameWork ? ended : since ?? reported }), ...(done && (since == null || old || (isSameWork && before.mark)) && { mark }), ...(done && !outcome && (isNew || (before?.done && wasUnknown)) && { unknown: true }), ...(done && listed && (!before || (before.done && wasListed)) && { listed: true }) };
     const keys = Object.keys(data.seen);
     if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
     if (!done || !isNew || outcome === 'superseded') return;
@@ -299,7 +311,7 @@ export function createVillage(data = emptyVillage()) {
       data.guests.here = data.guests.here.filter(({ id }) => data.guests.met[id]);
     }
     for (const one of data.residents) {
-      const wrong = one.look ? Object.keys(CHOICES).filter((part) => one.look[part] !== undefined && !CHOICES[part].includes(one.look[part])) : null;
+      const wrong = one.look ? Object.keys(CHOICES).filter((part) => (one.look[part] !== undefined ? !CHOICES[part].includes(one.look[part]) : NEEDED.includes(part))) : null;
       if (wrong?.length === 0) continue;
       const look = firstLook(one.name ?? one.id, {}, looksBeside(one).filter(Boolean));
       if (!wrong) one.look = look; else for (const part of wrong) one.look[part] = look[part];
