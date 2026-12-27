@@ -18,13 +18,18 @@ export const seen = () => new Promise((resolve) => {
 
 const isAgent = (one) => one && typeof one === 'object' && typeof one.state === 'string' && Boolean(one.sessionId ?? one.terminalId ?? one.agent) && ['string', 'undefined'].includes(typeof (one.agent ?? undefined)) && (one.stateStartedAt === null || Number.isFinite(one.stateStartedAt));
 
-// The agents of a home, or an error. What comes after that is not heard any more.
-export async function agentsOf(orca, home) {
+// An answer, or an error when none comes in time. What comes after that is not heard any more.
+export async function inTime(ask, most) {
   let late;
   return Promise.race([
-    orca.host.call('agents.list', { workspaceId: home }),
-    new Promise((_, reject) => { late = setTimeout(() => reject(Object.assign(new Error('no answer'), { code: 'timeout' })), PATIENCE); }),
-  ]).finally(() => clearTimeout(late)).then((answer) => {
+    ask(),
+    new Promise((_, reject) => { late = setTimeout(() => reject(Object.assign(new Error('no answer'), { code: 'timeout' })), most); }),
+  ]).finally(() => clearTimeout(late));
+}
+
+// The agents of a home, or an error.
+export function agentsOf(orca, home) {
+  return inTime(() => orca.host.call('agents.list', { workspaceId: home }), PATIENCE).then((answer) => {
     const agents = answer?.agents;
     if (!Array.isArray(agents) || !agents.every(isAgent)) throw Object.assign(new Error('no list'), { code: 'unavailable' });
     return agents;

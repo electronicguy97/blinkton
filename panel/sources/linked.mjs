@@ -1,7 +1,8 @@
 // Statuses as in orca.mjs, and from the worker the names of all bots and what they send each other.
-import { agentsOf, orcaSource, seen, whileSeen } from './orca.mjs';
+import { agentsOf, inTime, orcaSource, seen, whileSeen } from './orca.mjs';
 
 const SOON = 1500; // a message makes a bot start or stop, and is written a moment around that
+const PATIENCE = 45000; // the worker may have to start first, and gives a command 20 seconds
 const APART = 10000; // at most one look in this time
 const WAITING = 5 * 60000; // while somebody waits for an answer it is looked for this often, for it may come without an event
 const GIVEN_UP = 3 * 60 * 60000; // see village.mjs
@@ -37,14 +38,14 @@ export function linkedSource(orca) {
       // up nobody. Gives a promise for each of them.
       async function placesBut(gone) {
         const before = new Set(known);
-        const { places: list, whole } = await orca.plugin.request('places');
+        const { places: list, whole } = await inTime(() => orca.plugin.request('places'), PATIENCE);
         // Whoever moved in since the question is not on the list yet.
         const left = whole ? report.only([...list.map(({ home }) => home), ...[...known].filter((home) => !before.has(home))]) : [];
         for (const home of left) for (const kept of [known, settled, met]) kept.delete(home); // made again it is a new one
         const all = list.filter(({ home, here }) => here || known.has(home));
         const fresh = all.filter(({ home }) => !settled.has(home));
         const bots = fresh.filter(({ bot }) => bot).map(({ home }) => home);
-        const traits = bots.length ? await orca.plugin.request('traits', { homes: bots }).catch(() => ({})) : {};
+        const traits = bots.length ? await inTime(() => orca.plugin.request('traits', { homes: bots }), PATIENCE).catch(() => ({})) : {};
         const put = ({ home, name, bot, near }, kind) => {
           if (gone.has(home)) return;
           const found = !known.has(home);
@@ -67,7 +68,7 @@ export function linkedSource(orca) {
         await seen();
         looked = Date.now();
         try {
-          const list = await orca.plugin.request('letters');
+          const list = await inTime(() => orca.plugin.request('letters'), PATIENCE);
           const answered = new Set(list.map(({ of }) => of));
           waits = list.some(({ id, kind, at }) => kind === 'ask' && !answered.has(id) && Date.now() - at < GIVEN_UP);
           failed = false;

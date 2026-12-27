@@ -2,7 +2,7 @@
 //   places   the workspaces of Orca by name, which of them are homes of bots, and whether these are all
 //   traits   what bots are for, two words for each, from the guides in their own folders (soul.mjs)
 //   letters  what bots sent each other, without titles and texts (letters.mjs)
-//   open     shows a chat of a bot, or else its workspace, in Orca when the owner presses its window or note
+//   open     shows a chat of a bot, or else its workspace, in Orca, and says which, when the owner presses its window or note
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import path from 'node:path';
@@ -29,11 +29,12 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
   const isMine = (folder) => path.relative(path.join(user, '.orca', 'bots'), path.dirname(path.resolve(folder))) === '';
   const letters = createLetters(run, Date.now, { get: () => orca.storage.get('chats'), set: (value) => orca.storage.set('chats', value) });
   orca.panels.handle('places', async () => {
-    const { workspaces, truncated } = await orca.host.call('workspace.list', { includeStatus: true });
+    const { workspaces: list, truncated } = await orca.host.call('workspace.list', { includeStatus: true });
+    const workspaces = list.filter((one) => typeof one?.id === 'string' && typeof one.path === 'string');
     const all = workspaces.map(({ id, name, path, status, hostId }) => ({ home: id, name, bot: BOT_HOME.test(path), near: (hostId ?? 'local') === 'local', state: status?.state }));
     const bots = all.some(({ bot }) => bot);
     // here: worth a window from the start. Without any bot that is every agent, also one that is done.
-    return { whole: !truncated, places: all.map(({ state, ...place }) => ({ ...place, here: place.bot || ['working', 'permission', ...(bots ? [] : ['done'])].includes(state) })) };
+    return { whole: !truncated && workspaces.length === list.length, places: all.map(({ state, ...place }) => ({ ...place, here: place.bot || ['working', 'permission', ...(bots ? [] : ['done'])].includes(state) })) };
   });
   orca.panels.handle('traits', async ({ homes }) => {
     const { workspaces } = await orca.host.call('workspace.list');
@@ -48,13 +49,14 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
     }
   });
   orca.panels.handle('open', async ({ home, pane }) => {
+    let bot;
     try {
       const { workspaces } = await orca.host.call('workspace.list');
-      const bot = workspaces.find(({ id, path }) => id === home && BOT_HOME.test(path));
+      bot = workspaces.find(({ id, path }) => id === home && BOT_HOME.test(path));
       const chat = bot && pane && await chatIn(run, pane);
-      if (chat) { await run(openChat(chat, bot.name)); return null; }
+      if (chat) { await run(openChat(chat, bot.name)); return { chat: true }; }
     } catch { /* closed for good: its workspace is still there */ }
     await orca.host.call('workspace.open', { workspaceId: home });
-    return null;
+    return { chat: !bot }; // the workspace of a project holds the chat itself
   });
 }

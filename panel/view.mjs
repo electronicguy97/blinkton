@@ -91,7 +91,7 @@ export function createView(root, on) {
       const { from } = card;
       over.replaceChildren();
       card = null;
-      if (from.isConnected) from.focus({ preventScroll: true });
+      (from.isConnected && from !== document.body ? from : main).focus({ preventScroll: true });
     },
     // What was said a moment ago is not true any more.
     hush() { toast.hidden = true; },
@@ -137,12 +137,19 @@ export function createView(root, on) {
     root.dataset.hour = state.hour;
     drawBar();
     troubles.replaceChildren(...state.troubles.map((word) => el('p', 'trouble', t[word])));
-    while (top().about?.(state) === false) { open.pop(); main.replaceChildren(top().node); }
+    const seen = top();
+    while (top().about?.(state) === false) open.pop();
+    if (top() !== seen) {
+      seen.leave?.();
+      shown = top();
+      main.replaceChildren(shown.node);
+    }
     // Until a language is chosen, over the first page of every tab.
     const strip = state.first && open.length === 1 && tab !== 'setup' ? [['speech', null, () => { const node = speechStrip(on.speak); node.classList.add('is-first'); return node; }]] : [];
     const page = top();
     page.fill([...strip, ...page.blocks(state)]);
     page.after?.(state);
+    if (page !== seen && document.activeElement === document.body) main.focus({ preventScroll: true });
     if (card?.about?.(state) === false) ui.closeCard();
     if (card) {
       card.fill(card.blocks(state));
@@ -160,6 +167,7 @@ export function createView(root, on) {
   // In the next frame: drawing inside the observer changes the size it watches, which Orca logs as an error.
   new ResizeObserver(() => requestAnimationFrame(() => {
     const now = `${main.clientWidth} ${main.clientHeight}`;
+    if (size.startsWith('0 ') && main.clientWidth) on.seen();
     if (now === size && !next) return; // seen again as it was, but something happened meanwhile
     size = now;
     draw();

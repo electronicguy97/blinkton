@@ -259,10 +259,10 @@ export default (test) => {
     store.data.cleared = 501;
     assert.deepEqual(saved, [1]);
     await Promise.all(waiting);
-    assert.deepEqual(saved, [1, 500]);
+    assert.deepEqual(saved, [1, 501]); // the village as it is when it is written
     assert.ok(times[1] - times[0] >= 990);
     assert.equal(storage.calls.length, 24);
-    assert.equal((await read(storage)).cleared, 500);
+    assert.equal((await read(storage)).cleared, 501);
   });
 
   test('패널이 두 곳에 열려 함께 저장해도 둘 중 하나가 온전히 남는다', async () => {

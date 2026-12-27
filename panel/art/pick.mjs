@@ -104,7 +104,7 @@ const unlike = (a, b) => (a.colour === b.colour ? 0 : FAMILY[a.colour] === FAMIL
 // A new bot takes its own look, or a variation of it when somebody nearby already looks like that. Store the result:
 // it depends on who was there first.
 export function pickAmong(name, soul, others, enough = 8) {
-  let best; let far = -1;
+  let best; let far = -Infinity;
   for (let salt = 0; salt < 24; salt++) {
     const c = pick(name, soul, salt); const d = Math.min(99, ...others.map((o) => unlike(c, o)));
     if (d > far) { best = { ...c, salt }; far = d; }

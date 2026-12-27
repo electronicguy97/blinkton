@@ -129,6 +129,7 @@ const stops = (node) => [...(node.matches('button, input, select, textarea') ? [
 // that is gone to the next.
 export function filler(place) {
   const made = new Map(); // key to { text, node }
+  const mark = (node) => JSON.stringify([node.className, { ...node.dataset }]);
   return (blocks) => {
     const focused = place.contains(document.activeElement) ? document.activeElement : null;
     const held = focused && [...made].find(([, { node }]) => node.contains(focused));
@@ -156,7 +157,8 @@ export function filler(place) {
     const [key] = held;
     if (made.has(key)) {
       const { node } = made.get(key);
-      (stops(node)[nth] ?? firstStop(node))?.focus({ preventScroll: true });
+      const like = stops(node).filter((one) => mark(one) === mark(focused)); // others may have come before it
+      ((like.length === 1 ? like[0] : stops(node)[nth]) ?? firstStop(node))?.focus({ preventScroll: true });
       return;
     }
     const i = order.indexOf(key);

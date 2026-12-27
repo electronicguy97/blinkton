@@ -189,7 +189,7 @@ export function village(ui) {
     // How long the light has been on, and no more: the cup knows nothing about the work.
     const lit = bot.status === 'work' && bot.since ? minutes(bot.since) : 0;
     const cup = CUP.filter((from) => lit >= from).length;
-    home.cup.hidden = !cup;
+    home.cup.hidden = !cup || (potted && Boolean(bot.note)); // a sill has room for two
     at(home.cup, place.x + (potted ? POT_W : 1), place.y + WIN_H - 10);
     if (cup) {
       if (changed(`cup ${bot.id}`, cup)) home.cup.replaceChildren(icon(CUPS[cup - 1]));
@@ -209,6 +209,12 @@ export function village(ui) {
       sign.title = team.name;
     }
     return sign;
+  }
+
+  // Ends a walk: the picture changes under it.
+  function stop(node) {
+    node.classList.remove('is-walking');
+    for (const move of node.getAnimations()) move.cancel();
   }
 
   // The ways of all letters: lit stones on the road between two houses, a rope inside one.
@@ -252,12 +258,14 @@ export function village(ui) {
       }
       const node = at(letters.get(key), x - DOG_W / 2, y - DOG_H, DOG_W, DOG_H);
       const dog = (steps) => paint(steps.map((step) => drawDog(hour, { kind: phase === 'reply' ? 'answer' : 'ask', step })), DOG_W, DOG_H, K, steps.length);
-      if (isNew || node.dataset.hour !== hour) node.replaceChildren(dog([0]));
+      if (isNew || node.dataset.hour !== hour) { stop(node); node.replaceChildren(dog([0])); }
       node.dataset.hour = hour;
+      if (isNew) node.stand = () => { node.classList.remove('is-walking'); node.replaceChildren(node.dog([0])); };
+      node.dog = dog;
       if (!isNew || behavior !== 'smooth') continue;
       node.replaceChildren(dog([0, 1]));
       node.classList.add('is-walking');
-      walk(node, path, { pace: 18, most: 12000 }, () => { node.classList.remove('is-walking'); node.replaceChildren(dog([0])); });
+      walk(node, path, { pace: 18, most: 12000 }, node.stand);
     }
     for (const [key, node] of letters) if (!now.has(key)) { node.remove(); letters.delete(key); }
   }
@@ -377,14 +385,15 @@ export function village(ui) {
       node.classList.toggle('is-dim', !fits(bot));
       const flower = state.things[`sill:${id}`] ?? null;
       const rest = () => paint(drawBot(bot.look, state.hour, { pose: spot.sit ? 'sit' : 'stand', flower }), BOT_W, BOT_H);
-      if (changed(`out ${id}`, [bot.look, state.hour, spot.sit, flower])) node.replaceChildren(rest());
+      if (changed(`out ${id}`, [bot.look, state.hour, spot.sit, flower])) { stop(node); node.replaceChildren(rest()); }
+      node.rest = rest;
       // It walks only when somebody sees it leave its window.
       if (!isNew || !watched || behavior !== 'smooth') continue;
       const foot = [spot.x + BOT_W / 2, spot.foot];
       const road = way({ ...plan, homes: new Map([['home', plan.homes.get(id)], ['there', { x: foot[0] - 14, row: spot.row }]]) }, 'home', 'there');
       node.replaceChildren(paint([0, 1].map((step) => drawBot(bot.look, state.hour, { pose: 'walk', step, flower })), BOT_W, BOT_H, K, 2));
       node.classList.add('is-walking');
-      walk(node, [...road.map(([x, y]) => [x, y + PATH - LOW - 1]), foot], { pace: 22, most: 9000 }, () => { node.classList.remove('is-walking'); node.replaceChildren(rest()); });
+      walk(node, [...road.map(([x, y]) => [x, y + PATH - LOW - 1]), foot], { pace: 22, most: 9000 }, () => { node.classList.remove('is-walking'); node.replaceChildren(node.rest()); });
     }
   }
 

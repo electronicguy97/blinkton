@@ -202,13 +202,13 @@ export default (test, openPage) => {
       return print({ agents: [{ ...agent('chat-1', 'folder:1'), paneKey: 'p1' }, { ...agent('no-bot', 'wt'), paneKey: 'p2' }] });
     });
     calls.length = 0;
-    await doors.open({ home: 'folder:1', pane: 'p1' });
+    check((await doors.open({ home: 'folder:1', pane: 'p1' })).chat === true, '대화를 연 것을 알리지 않습니다');
     check(ran.at(-1) === 'bot chats open --chat=chat-1 --bot=대장 --focus --json' && !calls.some(([method]) => method === 'workspace.open'), '그 대화를 열지 않습니다');
     ran.length = 0;
     await doors.open({ home: 'folder:1', pane: 'structured-agent-session-chat-9:tab' });
     check(ran.join() === 'bot chats open --chat=chat-9 --bot=대장 --focus --json' && !calls.some(([method]) => method === 'workspace.open'), '닫힌 대화를 열지 않습니다');
-    await doors.open({ home: 'folder:1', pane: 'closed' });
-    await doors.open({ home: 'wt', pane: 'p2' });
+    check((await doors.open({ home: 'folder:1', pane: 'closed' })).chat === false, '폴더만 열고 대화를 열었다고 합니다');
+    check((await doors.open({ home: 'wt', pane: 'p2' })).chat === true, '프로젝트의 대화를 열지 못했다고 합니다');
     check(calls.filter(([method]) => method === 'workspace.open').map(([, input]) => input.workspaceId).join() === 'folder:1,wt', '대화가 없을 때 폴더를 열지 않습니다');
     for (const printed of [SECRET, `{"result": {"messages": "${SECRET}"}}`, `{"result": null, "${SECRET}": 1}`]) {
       const error = await (await wire(async () => printed)).letters().catch((e) => e);

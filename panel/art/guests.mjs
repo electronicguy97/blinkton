@@ -4,7 +4,7 @@ export const GUESTS = {
   hedgehog: [
     '......d..d..d.....', '....d.dd.dd.d.d...', '..d.dbdbdbdbdd....', '..ddbdbdbdbdbdd...', '.ddbdbdbdbdbdbde..', '.dbdbdbdbdbdbdeee.', 'ddbdbdbdbdbdbeekee', 'dbdbdbdbdbdbdeeeeo', '.dbdbdbdbdbdeeeee.', '..eeeeeeeeeeeeE...', '...bb.....bb......'],
   bee: [
-    '....www.www.......', '...wwwwwwwww......', '...wWwwwwwWw..n..n', '....wWwwwWw....nn.', '.....wwWww..nnnn..', '...ynnyynnynnnnnn.', '..yynnyynnynnwwnn.', 'nnyynnyynnynnwknn.', '..yynnyynnynnnnnn.', '...ynnYYnnY.nnnn..', '....nnYYnnY.......', '....n...n..n......'],
+    '.....sss..sss.....', '....swwws.swwws...', '....swwwsswwws.n.n', '....swwwswwws..n.n', '.....sswsws...n.n.', '....ynnyynnyyyyn..', '..yyynnyynnyyyyyy.', '.yyyynnyynnyywkyy.', 'kyyyynnyynnyykkyy.', '.yyyynnyynnyyyyyp.', '..yyynnyynnyyyyy..', '....ynnyynnyyy....', '.....n..n..n......'],
   snail: [
     '..............k..k', '.....cccc.....e..e', '...cccccccc...e.e.', '..ccCCCCCccc..e.e.', '.ccCccccCCcc..eee.', '.ccCcCCcCCccc.eee.', '.ccCcCcccCccceeee.', '.ccCccCCCCcc.eeee.', '..ccCcccccccceee..', '...cccccccceeeee..', '.eeeeeeeeeeeeee...', 'eEEEEEEEEEEEEE....'],
   rabbit: [
@@ -29,7 +29,7 @@ export const GUESTS = {
 export const KEEPSAKES = {
   // what is left behind, at most 12 by 12
   hedgehog: ['....gg.g....', '..g.ggg.g...', '...grrrg....', '..rrrrrrrr..', '..ryrrryrr..', '..rrrrrrrr..', '...rryrrr...', '...rrrrry...', '....rrrr....', '.....rr.....'],
-  bee: ['..cccccccc..', '.cyyyyyyyyc.', '..yyyyyyyy..', '.ccyycyyccc.', 'cccyycyycccc', 'ccccyccycccc', 'ccccyccccccc', 'cccccccccccc', '.CcccccccccC', '..CCCCCCCC..'],
+  bee: ['..rrwrrwrr..', '.rrwrrwrrwr.', '...AAAAAA...', '..ayaaaaaA..', '.ayaaaaaaaA.', '.aeeeeeeeeA.', '.aeeeaaeeeA.', '.aeeaaaaeeA.', '.aeeeeeeeeA.', '.ayaaaaaaaA.', '..AAAAAAAA..'],
   snail: ['.....g......', '...gggggg...', '..ggGggGgg..', '.gggGggGggg.', 'ggggGggGgggg', 'g..g.bg..g.g', '.....b......', '.....b......', '.....b......', '.....b..b...', '......bb....'],
   rabbit: ['.....r......', '....ab......', '....abr.....', '...aabrr....', '...aabrrr...', '..aaabrrrr..', '.aaaabrrrrr.', '.....b......', 'bbbbbbbbbbbb', '.bbbbbbbbbb.', '..BBBBBBBB..'],
   sheep: ['...pppppp...', '..pPppwppp..', '.pPppwppPpp.', '.PppwppPppp.', 'ppwwppPppwpp', 'pwppPPppwppp', 'ppPPppwwppPp', '.pppwwppPPp.', '.pwwppPPppp.', '..ppPPppppww', '...pppppp..w', '.........www'],

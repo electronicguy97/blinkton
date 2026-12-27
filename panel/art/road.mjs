@@ -59,7 +59,7 @@ const SPOT = { bot: 0, thing: 21, guest: 33 };
 export const SPOTS = { garden: SPOT, tree: { bot: 27, sit: 5, thing: 19, guest: 0 }, market: SPOT, pond: SPOT, umbrella: SPOT, clock: SPOT, returns: { bot: 0, thing: 22, guest: 33 }, glasshouse: SPOT, gossip: SPOT };
 export const LOW = 4;
 // On the square: two bots, two guests, the dog with the notes it took along. x in cells; the last ones count from the right edge.
-export const squareSpots = (width) => ({ bots: width < 150 ? [14, 36] : [14, 88], guests: width < 150 ? [58, 78] : [112, 132], dog: width - 46 });
+export const squareSpots = (width) => ({ bots: width < 150 ? [18, 39] : [20, 88], guests: width < 150 ? [60, 80] : [112, 132], dog: 0 });
 // A place that is ready and waits for its day: a sheet over a frame, a ladder and a barrier. Its sign, SIGN in cells, is free for a word.
 export const SIGN = [13, 21, 16, 11];
 export function drawCovered(hour) {

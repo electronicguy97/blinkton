@@ -81,18 +81,19 @@ export default (test, openPage) => {
     const say = (seats) => [...seats].map(([id, { place, seat }]) => `${id} ${place}${seat}`).sort().join();
     const ties = [{ a: 'a', b: 'b', count: 1 }, { a: 'b', b: 'c', count: 9 }];
     let go = createOutings();
-    let seats = go([bot('a'), bot('b'), bot('c')], places, 'day', { ties });
+    let seats = go([bot('a'), bot('b'), bot('c')], places, 'day', { ties, time: DAY });
     check(say(seats) === 'a market0,b tree0,c garden0', `함께 일한 봇이 ${say(seats)}`);
     check(sideBySide(seats, places, ties).join() === 'b,c', '이웃한 짝이 틀립니다');
+    check(sideBySide(createOutings()([bot('a'), bot('b'), bot('c')], places, 'day', { ties, time: 0 }), places, ties).join() === 'a,b', '다음 날에도 같은 짝만 나란히 앉습니다');
     go = createOutings();
-    seats = go([bot('a', { spot: 'garden' }), bot('b'), bot('c', { status: 'work', spot: 'market' })], places, 'day', { ties });
+    seats = go([bot('a', { spot: 'garden' }), bot('b'), bot('c', { status: 'work', spot: 'market' })], places, 'day', { ties, time: DAY });
     check(say(seats) === 'a garden0,b tree0', `단골 곁이 ${say(seats)}`);
-    seats = go([bot('a', { spot: 'garden' }), bot('b'), bot('d')], places.slice(1), 'day', { ties });
+    seats = go([bot('a', { spot: 'garden' }), bot('b'), bot('d')], places.slice(1), 'day', { ties, time: DAY });
     check(say(seats) === 'a garden0,b tree0,d square0', '앉아 있던 봇이 옮겨 앉습니다');
-    seats = go([bot('a', { spot: 'garden' }), bot('b'), bot('d', { spot: 'tree' })], places.slice(1), 'day', { ties });
+    seats = go([bot('a', { spot: 'garden' }), bot('b'), bot('d', { spot: 'tree' })], places.slice(1), 'day', { ties, time: DAY });
     check(say(seats) === 'a garden0,b square0,d tree0', `새 단골이 앉지 못합니다: ${say(seats)}`);
     go = createOutings();
-    check(say(go([bot('a'), bot('b')], places.slice(2), 'day', { ties })) === 'a square0,b square1', '자리가 하나뿐일 때 광장에 나란히 서지 않습니다');
+    check(say(go([bot('a'), bot('b')], places.slice(2), 'day', { ties, time: DAY })) === 'a square0,b square1', '자리가 하나뿐일 때 광장에 나란히 서지 않습니다');
     check(say(createOutings()([bot('a', { since: 5 }), bot('d')], places.slice(3, 4).concat(), 'day', { first: ['d'] })) === 'a square1,d square0', '방금 쪽지를 치운 봇이 먼저 나가지 않습니다');
     // Anything at all: nobody twice, no seat twice, nobody moves while nothing changes.
     let n = 7;
@@ -107,11 +108,11 @@ export default (test, openPage) => {
         people = people.map((one) => ({ ...one, status: roll(3) ? 'rest' : 'work' }));
         const spots = new Set();
         if (step === 3) people = people.map((one) => { const { id } = LOTS[roll(9)]; if (roll(3) || spots.has(id)) return { ...one, spot: null }; spots.add(id); return { ...one, spot: id }; });
-        const one = say(seat(people, all, 'day', { ties: some }));
+        const one = say(seat(people, all, 'day', { ties: some, time: 0 }));
         const taken = one ? one.split(',').map((q) => q.split(' ')[1]) : [];
         check(new Set(taken).size === taken.length && taken.length <= 8, `한 자리에 둘이 앉습니다: ${one}`);
-        check(say(seat(people, all, 'day', { ties: some })) === one, '아무 일도 없는데 자리를 옮깁니다');
-        for (const [id, { place }] of seat(people, all, 'day', { ties: some })) {
+        check(say(seat(people, all, 'day', { ties: some, time: 0 })) === one, '아무 일도 없는데 자리를 옮깁니다');
+        for (const [id, { place }] of seat(people, all, 'day', { ties: some, time: 0 })) {
           const owner = people.find(({ spot }) => spot === place);
           check(people.find((q) => q.id === id).status === 'rest' && (!owner || owner.id === id), `${place}에 단골이 아닌 봇이 있습니다`);
         }

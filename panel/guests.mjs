@@ -7,6 +7,7 @@ import { dayOf } from './rules.mjs';
 const MOST = 2; // at once
 const STAY = 2 * 60 * 60000; // after it was seen
 const EVERY = 60 * 60000; // between two that come
+const LOOKED = 10 * 60000; // so exactly it is kept when somebody looked last
 export const FLOWER = { red: 'hedgehog', yellow: 'bee', sky: 'snail', pink: 'rabbit', white: 'mouse' };
 const SKY = { day: 'lizard', dusk: 'deer', night: 'bat' };
 const LOT = { squirrel: ['garden', 'tree', 'glasshouse'], crab: ['pond', 'umbrella'], beetle: ['market', 'clock', 'returns', 'gossip'] };
@@ -18,7 +19,8 @@ function willing({ things = {}, guests: { met } }, { open, resting, skies }) {
   const own = (id) => newest.filter(([, what]) => what === id).map(([place]) => place); // beside what it left itself
   const list = newest.filter(([, what]) => FLOWER[what]).map(([place, what]) => ({ id: FLOWER[what], at: [place] }));
   for (const lot of [...open].reverse()) list.push({ id: Object.keys(LOT).find((id) => LOT[id].includes(lot)), at: [lot] });
-  if (resting) list.push({ id: 'sheep', at: [] });
+  // Where somebody always works it comes too, after the flowers and all skies.
+  if (resting || [...Object.values(FLOWER), ...Object.values(SKY)].every((id) => met[id])) list.push({ id: 'sheep', at: [] });
   for (const sky of skies) list.push({ id: SKY[sky], at: [] });
   // Without bots there are no lots. Then those who like one come to the square, after everybody else was here.
   if (GUEST_IDS.every((id) => met[id] || LOT[id])) for (const id of Object.keys(LOT)) list.push({ id, at: [] });
@@ -42,7 +44,8 @@ export function drop(data, now) {
   };
   for (const guest of guests.here.filter(({ seen }) => seen !== undefined && time - seen >= STAY)) leave(guest);
   const closed = guests.checked !== undefined && time - guests.checked >= EVERY;
-  guests.checked = time;
+  // Not every minute: each change is a save. Closed for a little less than an hour counts as an hour, then.
+  if (guests.checked === undefined || Math.abs(time - guests.checked) >= LOOKED) guests.checked = time;
   const came = [];
   const isHere = (id) => guests.here.some((guest) => guest.id === id);
   const isCalled = ({ id }) => !met[id] && Object.values(FLOWER).includes(id); // a flower was put somewhere for it, and it was never here

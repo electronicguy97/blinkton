@@ -129,7 +129,7 @@ async function load(storage) {
 
 const RACED = new Error('another panel saved meanwhile');
 
-async function write(storage, last, parts, retired, jump) {
+async function write(storage, last, parts, retired, jump, mine) {
   const revision = Math.max(last.head?.revision ?? 0, last.failed ?? 0) + 1 + jump();
   const pages = {};
   const head = { version: 2, revision, pages: {}, sums: {} };
@@ -150,7 +150,8 @@ async function write(storage, last, parts, retired, jump) {
   async function put(name, value) {
     await storage.set(name, value);
     const stored = await storage.get(name);
-    if (stored !== value && JSON.stringify(stored) !== JSON.stringify(value)) throw new Error(`incomplete write: ${name}`);
+    if (stored === value || JSON.stringify(stored) === JSON.stringify(value)) return;
+    throw (name === HEAD || name === BACK) && valid(stored) ? RACED : new Error(`incomplete write: ${name}`);
   }
   // Pages that no head tells of go away, those of a write that fails as well.
   for (const name of [...changed.map(([page]) => page), ...(last.backup ? keys(last.backup) : [])]) retired.add(name);
@@ -162,6 +163,7 @@ async function write(storage, last, parts, retired, jump) {
   const backup = last.head ?? head;
   if (JSON.stringify(backup) !== JSON.stringify(last.backup)) await put(BACK, backup);
   await alone();
+  mine?.add(head.check); // before it is certain: the reply may be lost
   await put(HEAD, head);
   return { head, backup, pages, parts };
 }
@@ -184,20 +186,33 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
     }
   }
 
+  const mine = new Set([last.head?.check]); // heads this panel wrote or began with
   let next = 0;
   let pending;
   let writing;
   const same = (a, b) => PARTS.every((part) => a[part] === b?.[part]);
-  async function keep(parts) {
-    for (let tries = 3; ; tries -= 1) {
+  async function keep(job) {
+    job.parts = split(job.data); // as it is now, and not when it was asked for: another village may have been taken over since
+    for (let tries = job.merge ? 6 : 3; ; tries -= 1) {
       try {
         // A failed call may have reached storage before its reply was lost.
         last ??= await load(storage);
-        if (same(parts, last.parts)) return;
-        next = performance.now() + 1000;
+        if (!job.look && same(job.parts, last.parts) && mine.has(last.head?.check)) return;
         // Another panel may have saved since. Go on from what is there now.
         if (last.head && !await isHead(storage, last.head)) last = await load(storage);
-        last = await write(storage, last, parts, retired, jump);
+        if (job.merge && last.head && !last.torn && !mine.has(last.head.check)) {
+          job.merge(structuredClone(last.data));
+          mine.add(last.head.check);
+          job.parts = split(job.data);
+        }
+        if (same(job.parts, last.parts)) return;
+        next = performance.now() + 1000;
+        last = await write(storage, last, job.parts, retired, jump, mine);
+        if (!job.merge) return;
+        // One that asked just before this was written may write over it. Panels hear the same things at the same moment, so
+        // each waits for a time of its own.
+        await new Promise((done) => setTimeout(done, 80 + Math.random() * 200));
+        if (!await isHead(storage, last.head)) throw RACED;
         return;
       } catch (error) {
         if (error !== RACED || tries === 1) throw error;
@@ -220,7 +235,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       writing = pending;
       pending = null;
       try {
-        await keep(writing.parts);
+        await keep(writing);
         await sweep();
         writing.resolve();
       } catch (error) {
@@ -233,15 +248,17 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
 
   return {
     data,
-    async save(data) {
+    // merge(theirs): takes over the village another panel saved, into the same data. Without it the last one stays.
+    // look: asks for that also when nothing changed here.
+    async save(data, { merge, look = false } = {}) {
       const parts = split(data);
-      if (!pending && !writing && same(parts, last?.parts)) return;
-      if (!pending && writing && same(parts, writing.parts)) return writing.promise;
+      if (!look && !pending && !writing && same(parts, last?.parts)) return;
+      if (!pending && writing && (look || same(parts, writing.parts))) return writing.promise;
       if (pending) {
-        pending.parts = parts;
+        Object.assign(pending, { data, merge, look: look || pending.look });
         return pending.promise;
       }
-      pending = { ...Promise.withResolvers(), parts };
+      pending = { ...Promise.withResolvers(), data, parts, merge, look };
       const { promise } = pending;
       if (!writing) drain();
       return promise;

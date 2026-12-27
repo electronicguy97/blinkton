@@ -19,7 +19,8 @@ export function placeName(place, { people, teams }) {
   const bot = people.find((one) => one.id === id);
   if (kind === 'sill' && bot) return t.onSill(bot.name);
   if (kind === 'home' && bot) return t.inFront(bot.name);
-  if (kind === 'team') return t.inFront(teams.find((team) => team.id === id)?.name ?? t.square);
+  const team = teams.find((one) => one.id === id);
+  if (kind === 'team' && team) return t.inFront(team.name);
   if (kind === 'empty') return t.inFront(t.emptyHouse);
   return t.places[place] ?? t.square;
 }

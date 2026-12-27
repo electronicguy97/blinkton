@@ -4,6 +4,7 @@ import { createOutings, sideBySide } from './outings.mjs';
 import { K } from './parts.mjs';
 import { lotsOf, shownOf } from './rules.mjs';
 import { pairOf } from './teams.mjs';
+import { logged } from './log.mjs';
 import { createVillage } from './village.mjs';
 import { keeper, openStore } from './store.mjs';
 import { createView } from './view.mjs';
@@ -35,7 +36,7 @@ export async function startApp(root, source, storage) {
   let first = !chosen; // until a language is chosen
   let sky = await storage.get('sky') === 'fast' ? 'fast' : 'now';
   const store = await openStore(storage);
-  const village = createVillage(store.data);
+  const village = logged(createVillage(store.data));
   const settings = keeper(storage, () => draw());
   let unkept = false; // whether the town could not be saved. The next change tries again.
   let lost = false; // the source tries again on its own
@@ -67,6 +68,7 @@ export async function startApp(root, source, storage) {
   function drop() { if (asked) village.drop(skiesSince(village.lastDrop(), Date.now(), sky === 'fast')); }
   const changing = (change) => (...args) => { const result = change(...args); show(); return result; };
   const view = createView(root, {
+    seen() { save(true); }, // it was hidden, and another panel was used meanwhile
     // The chat of a bot in Orca, or where this source cannot open it, its page. pane: where the work of a note was done,
     // null when nobody told: then Orca shows the bot, and not a chat about something else.
     visit(id, pane) {
@@ -74,20 +76,28 @@ export async function startApp(root, source, storage) {
       if (!source.open || !door.home) { view.bot(id); return; }
       const read = village.readBy(id, pane);
       const { name } = village.people().find((bot) => bot.id === id);
-      source.open(pane === undefined ? door : { ...door, pane }).then(() => {
-        const n = putAway([[id, read]]);
+      // chat: false when only the workspace could be opened. Then nobody has seen yet what went wrong.
+      source.open(pane === undefined ? door : { ...door, pane }).then((opened) => {
+        const n = putAway([[id, opened?.chat === false ? read.filter(({ outcome }) => outcome !== 'failed' && outcome !== 'stopped') : read]]);
         if (n) view.say(t.clearedOf(name, n));
       }, () => view.say(t.notOpened));
     },
     clear: putAway,
     clearAll(list) {
+      const kept = village.keepsake(list);
       const n = putAway(list);
-      back = { n, list };
+      if (!n) return; // pressed twice
+      back = { n, list: kept };
       clearTimeout(forget);
       forget = setTimeout(() => { back = null; draw(); }, 10000);
       draw();
     },
-    undoClear: changing(() => { village.giveBack(back.list); back = null; just = null; }),
+    undoClear: changing(() => {
+      if (!back) return; // its time was over
+      village.giveBack(back.list);
+      back = null;
+      just = null;
+    }),
     notesLeft() { back = null; just = null; draw(); },
     dogGivesBack: changing(() => village.dogGivesBack()),
     boardSeen: changing(village.boardSeen),
@@ -162,9 +172,14 @@ export async function startApp(root, source, storage) {
     kept = false;
     queueMicrotask(() => { kept = true; save(); });
   }
-  function save() {
+  // look: also when nothing changed here, for another panel may have saved.
+  function save(look = false) {
     settings.again();
-    store.save(village.data).then(() => saved(true), () => saved(false));
+    let mark = village.mark();
+    store.save(village.data, {
+      look,
+      merge(theirs) { village.adopt(theirs); mark = Math.max(mark, village.mark()); draw(); },
+    }).then(() => { village.saved(mark); saved(true); }, () => saved(false));
   }
   const report = Object.fromEntries(['agent', 'roster', 'place', 'only', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
   const { letters } = report;
@@ -174,6 +189,7 @@ export async function startApp(root, source, storage) {
   const minute = () => {
     if (root.clientWidth && !document.hidden) { village.tick(); village.collect(); drop(); }
     show();
+    save(true);
   };
   minute();
   setInterval(minute, 60000);

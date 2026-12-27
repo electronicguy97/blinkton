@@ -103,9 +103,10 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
       homes.delete(chat);
       homes.set(chat, home);
     }
-    if (recalled) await keep();
-    for (const [chat, at] of strangers) if (now() - at >= AGAIN) strangers.delete(chat);
-    return rows.filter(({ from, to }) => homes.has(from) && homes.has(to))
+    const known = rows.filter(({ from, to }) => homes.has(from) && homes.has(to))
       .map(({ n, id, from, to, kind, at, of }) => ({ n, id, from: homes.get(from), to: homes.get(to), kind, at, ...(kind === 'answer' && { of }) }));
+    if (recalled) await keep(); // this forgets the oldest chats
+    for (const [chat, at] of strangers) if (now() - at >= AGAIN) strangers.delete(chat);
+    return known;
   };
 }

@@ -103,8 +103,11 @@ const add = (numbers, name, n = 1) => { numbers[name] = (numbers[name] ?? 0) + n
 // sheet, so there is something to come back to. opened: the day of the last one.
 function grow(data, { at }) {
   const day = dayOf(at);
+  // Between two time zones, or with a clock put back, a day can come twice, and opens nothing the second time. A clock that
+  // was far ahead is put right, and the next day goes on.
+  if (data.opened > dayOf(at, -1)) data.opened = day;
   const [first, second] = doneOf(orderOf(data)).filter(([, whole]) => shownOf(data) < whole);
-  const opens = first && data.cleared >= first[1] && data.opened !== day;
+  const opens = first && data.cleared >= first[1] && (!data.opened || data.opened < day);
   const [, whole] = (opens ? second : first) ?? [null, Infinity];
   const to = Math.min(data.cleared, whole - 1);
   if (to === data.cleared) delete data.shown; else data.shown = to;

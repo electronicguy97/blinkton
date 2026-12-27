@@ -9,7 +9,8 @@ export function createOutings() {
   // places with neighbouring numbers in one row, [row, number], are side by side. ties: see village.ties, the bots that
   // did work together sit side by side. first: bots that go before others. Out: the seats of all that are outside.
   return (people, places, hour, { ties = [], first = [], time = Date.now() } = {}) => {
-    const goes = ({ status, away, note, since }) => status === 'rest' && !away && (!note || !since || time - since >= SOON);
+    const goes = ({ status, away, linked, note, since }) => status === 'rest' && !away && linked !== false && // a bot that is gone only waits until its notes are read
+      (!note || !since || time - since >= SOON);
     const out = hour === 'night' ? [] : people.filter(goes); // at night everybody sleeps at home
     const may = new Map(out.map((bot) => [bot.id, bot]));
     const all = places.flatMap(({ id, seats: n, row }) => Array.from({ length: n }, (_, seat) => ({ place: id, seat, row })));
@@ -19,11 +20,15 @@ export function createOutings() {
     const free = (id) => all.filter((one) => suits(id, one) && ![...seats.values()].some(({ place, seat }) => place === one.place && seat === one.seat));
     const sit = (id, { place, seat }) => seats.set(id, { place, seat });
     const waits = (id) => may.has(id) && !seats.has(id) && seats.size < OUT;
-    for (const [place, id] of regular) if (waits(id)) { const [seat] = free(id).filter((one) => one.place === place); if (seat) sit(id, seat); }
+    for (const [place, id] of regular) if (may.has(id) && !seats.has(id)) { // its place is empty for nobody else
+      const [seat] = free(id).filter((one) => one.place === place); if (seat) sit(id, seat); }
 
     const beside = (a, b) => (a.place === b.place ? a.seat !== b.seat : Boolean(a.row && b.row) && a.row[0] === b.row[0] && Math.abs(a.row[1] - b.row[1]) === 1);
     const taken = new Set();
-    for (const { a, b } of [...ties].sort((x, y) => y.count - x.count)) {
+    // Everybody gets a turn: in the order of the bots, beginning with another pair every day.
+    const pairs = [...ties].sort((x, y) => `${x.a} ${x.b}`.localeCompare(`${y.a} ${y.b}`, 'en', { numeric: true }));
+    const turn = Math.floor(time / 86400000) % (pairs.length || 1);
+    for (const { a, b } of [...pairs.slice(turn), ...pairs.slice(0, turn)]) {
       if (!may.has(a) || !may.has(b) || taken.has(a) || taken.has(b)) continue;
       taken.add(a).add(b);
       if (waits(a) && waits(b) && seats.size + 2 <= OUT) {

@@ -37,7 +37,7 @@ Coming from 0.1? Bots, looks, teams, notes and everything that was built come al
 
 ## Things to do in the village
 
-- **Clear notes.** Opening a chat from Blinkton clears its notes. After two days the mail dog takes the note of a finished job along by itself; failed and stopped ones stay until you look. Either way the village grows by the same amount, one new place a day at most. From the second place on you choose which of two comes next.
+- **Clear notes.** Opening a chat from Blinkton clears its notes. When only the workspace could be opened, failed and stopped ones stay. After two days the mail dog takes the note of a finished job along by itself; failed and stopped ones stay until you look. Either way the village grows by the same amount, one new place a day at most. From the second place on you choose which of two comes next.
 - **Look at the notice board** on the square when a bird sits on it: something is new. The daily paper made of numbers is there too.
 - **Plant flowers.** A flower blooms when the date has changed twice, and never wilts. Pick it and put it on a sill or at a place.
 - **Meet twelve animals.** Who comes depends on flowers, places, the sky and whether everybody is resting, never on how much was done. None leaves before you have seen it, and each leaves something behind for you to put out.
@@ -59,7 +59,7 @@ A look stays as it is when `SOUL.md` changes. **Remake from SOUL**, on the bot's
 
 ## What it saves
 
-One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot), who asked whom how often and when they last did, daily counts for the last 14 days, flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last change is kept beside it, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
+One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot), who asked whom how often and when they last did, daily counts for the last 14 days, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last change is kept beside it, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
 
 Nothing leaves your computer. There is no network request, no account, no tracking and no model call.
 
@@ -85,6 +85,7 @@ All of it is in [`worker/`](worker), about 220 lines.
 - It was made and tried on Windows. macOS and Linux are covered by tests of paths and commands only; nobody has run it there yet.
 - Work that ends while the panel is closed becomes a note the next time you open it, but only in a chat that Blinkton already knew before and that Orca still lists. However often that chat ended, you get one note, for the last time, and it does not say whether the work succeeded. A chat that began and ended while the panel was closed gets no note.
 - A note opens the exact chat. If Orca can no longer tell which chat it was, the bot's workspace opens instead.
+- Orca can keep Blinkton open in several workspaces. All of them show one village: what you do in one appears in the others when you come back to them, or within a minute.
 
 ## Remove
 
