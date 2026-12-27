@@ -1,6 +1,6 @@
 // What the worker reads and gives on, and the panel against a stand-in for Orca. The real one is not touched.
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -164,7 +164,7 @@ export default (test, openPage) => {
       check(outside.join() === (may[name] ?? ''), `${name}이 ${outside.join()}을 씁니다`);
     }
     const worker = readFileSync(path.join(ROOT, 'worker', 'worker.mjs'), 'utf8');
-    check(worker.match(/execFile\(/g).length === 1 && worker.includes('execFile(command ??= findOrca(), args') && /import \{ open, realpath, stat \} from 'node:fs/.test(readFileSync(path.join(ROOT, 'worker', 'soul.mjs'), 'utf8')) && !/write|append|'[rwa]\+?'/.test(readFileSync(path.join(ROOT, 'worker', 'soul.mjs'), 'utf8')), 'orca가 아닌 것을 실행합니다');
+    check(worker.match(/execFile\(/g).length === 1 && worker.includes('execFile(command ??= findOrca(), args') && /import \{ lstat, open, realpath, stat \} from 'node:fs/.test(readFileSync(path.join(ROOT, 'worker', 'soul.mjs'), 'utf8')) && !/write|append|'[rwa]\+?'/.test(readFileSync(path.join(ROOT, 'worker', 'soul.mjs'), 'utf8')), 'orca가 아닌 것을 실행합니다');
     const asking = read(path.join(ROOT, 'panel')).filter(([, code]) => code.includes('plugin.request'));
     const asked = asking.flatMap(([, code]) => [...code.matchAll(/plugin\.request\('(\w+)'/g)].map((m) => m[1]));
     check(asking.length === 1 && [...new Set(asked)].sort().join() === 'letters,open,places,traits', `작업자에게 하는 부탁이 ${asked}`);
@@ -245,6 +245,20 @@ export default (test, openPage) => {
       const linkTo = (target) => async (file) => (path.basename(file) === 'SOUL.md' ? target : file);
       check((await traitsIn(bot, 'x', linkTo(path.join(root, 'code', 'shop', 'SOUL.md')))).role === 'music', '봇 폴더 밖으로 이어진 지침서를 읽습니다');
       check((await traitsIn(bot, 'x', linkTo(path.join(bot, 'CLAUDE.md')))).role === 'music' && (await traitsIn(bot, 'x')).role === 'cook', '봇 폴더 안의 지침서를 읽지 않습니다');
+      // The folder of a bot is a link itself: to a project, to another bot, to nowhere. A junction needs no more rights on Windows.
+      const bots = path.join(root, '.orca', 'bots');
+      const links = [['away', path.join(root, 'code', 'shop')], ['twin', bot], ['lost', path.join(root, 'not-there')]];
+      for (const [id, target] of links) {
+        symlinkSync(target, path.join(bots, `link-${id}`), 'junction');
+        for (const end of ['', path.sep]) rows.push({ id: `${id}${end}`, name: 'Linked', path: path.join(bots, `link-${id}`) + end, hostId: 'local' });
+      }
+      const linked = await asks.traits({ homes: rows.slice(-6).map(({ id }) => id) });
+      check(Object.keys(linked).length === 6 && Object.values(linked).every(({ role, guide }) => role === 'none' && guide === false), `연결된 폴더의 지침서를 읽습니다: ${JSON.stringify(linked)}`);
+      // The place where all bots live may be a link: it is still where Orca keeps them.
+      const moved = path.join(root, 'moved');
+      mkdirSync(path.join(moved, '.orca'), { recursive: true });
+      symlinkSync(bots, path.join(moved, '.orca', 'bots'), 'junction');
+      check((await traitsIn(path.join(moved, '.orca', 'bots', 'bot-1'), 'x')).role === 'cook', '봇이 모두 사는 폴더를 옮기면 지침서를 읽지 않습니다');
     } finally { rmSync(root, { recursive: true, force: true }); }
   });
 

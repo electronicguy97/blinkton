@@ -39,7 +39,7 @@ There is nothing to set up. Your bots move in on their own.
 | What | How it is used |
 |---|---|
 | Names of your bots and workspaces, and whether an agent works, waits or is done | Shown as they are. Names are never translated or changed. Orca's list of agents also holds chat titles and tasks. They arrive with it and are not used. |
-| `SOUL.md` in a bot's own folder, or else its `CLAUDE.md` or `AGENTS.md` | Once, when the bot is new, to choose a look. It searches for words about a job and a mood, then drops the text. It reads at most the first 32 KB, and only in `.orca/bots` of your own user folder on this computer. If there is no file yet, it looks again for five minutes while the panel is open. |
+| `SOUL.md` in a bot's own folder, or else its `CLAUDE.md` or `AGENTS.md` | Once, when the bot is new, to choose a look. It searches for words about a job and a mood, then drops the text. It reads at most the first 32 KB, and only in `.orca/bots` of your own user folder on this computer. A bot folder that is a link to another place is not read. If there is no file yet, it looks again for five minutes while the panel is open. |
 | The last 200 messages between your bots | The `orca` command prints them whole, with titles and texts. Blinkton keeps sender, receiver, kind and time, and drops the rest at once. |
 
 An agent in a project gets a window when it first works. Its look comes from the workspace name and the kind of agent, and no file of the project is opened. If your Orca has no bots at all, agents that are already done get a window too.

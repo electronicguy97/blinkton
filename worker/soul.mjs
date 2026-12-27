@@ -1,6 +1,6 @@
 // What a bot is for, from the guide in its own folder. The text is read here, turned into two words of our own lists
 // (pick.mjs), and dropped. It is never kept, passed on or put into an error.
-import { open, realpath, stat } from 'node:fs/promises';
+import { lstat, open, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { traits } from '../panel/art/pick.mjs';
 
@@ -18,9 +18,13 @@ async function beginning(folder, name, real) {
   } finally { await handle.close(); }
 }
 
+// A folder that is itself a link (a junction on Windows) holds the files of some other place, so nothing in it is read.
+// Taken apart and joined again, because a slash at the end would ask about the place it leads to.
+const isLink = (folder) => lstat(path.join(path.dirname(folder), path.basename(folder))).then((one) => one.isSymbolicLink(), () => true);
+
 // { role, mood, guide: whether there was one }
 export async function traitsIn(folder, name, real = realpath) {
-  for (const guide of GUIDES) {
+  for (const guide of await isLink(folder) ? [] : GUIDES) {
     let text;
     try { text = await beginning(folder, guide, real); } catch { continue; }
     return { ...traits(name, text), guide: true };
