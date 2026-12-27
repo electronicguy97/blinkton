@@ -146,6 +146,28 @@ export default (test, openPage) => {
     return night;
   });
 
+  test('눈앞에서 나갈 때만 길을 걸어 나가고, 다시 열었을 때와 움직임을 줄이는 설정에서는 이미 앉아 있다', async () => {
+    const leaves = `fake.agent({ home: 'home-1', key: 'agent-1', pane: 'p', state: 'done', outcome: 'superseded', since: Date.now(), at: Date.now() }); new Promise((done) => setTimeout(done, 30))`;
+    const walks = (page) => page.evaluate(`[...document.querySelectorAll('.villager')].map((v) => v.dataset.out + (v.classList.contains('is-walking') ? ' walks' : '')).sort().join()`);
+    for (const still of [false, true]) {
+      const page = await openPage('demo/index.html', { width: 219, still, ...seeded({ cleared: 24 }) });
+      check(await walks(page) === 'r4,r6', `열자마자 ${await walks(page)}`);
+      await page.evaluate(leaves);
+      check(await walks(page) === (still ? 'r2,r4,r6' : 'r2 walks,r4,r6'), `나갈 때 ${await walks(page)}`);
+      if (!still) {
+        const from = await page.evaluate(`(() => { const [v, w] = ['[data-out="r2"]', '[data-bot="r2"]'].map((one) => document.querySelector(one).getBoundingClientRect()); return Math.abs(v.left - w.left) + Math.abs(v.bottom - w.bottom); })()`);
+        check(from < 90, `창문에서 ${from}px 떨어진 곳에서 나옵니다`);
+        await page.evaluate(`document.querySelector('[data-out="r2"]').getAnimations()[0].finish(); new Promise((done) => setTimeout(done, 30))`);
+        check(await walks(page) === 'r2,r4,r6', '다 온 뒤에도 걷습니다');
+        await page.press('[data-tab="notes"]');
+        await page.evaluate(`fake.agent({ home: 'home-0', key: 'agent-0', state: 'done', outcome: 'superseded', since: Date.now(), at: Date.now() })`);
+        await page.press('[data-tab="village"]');
+        check(await walks(page) === 'r1,r2,r4,r6', '보지 않는 동안 나간 봇이 걸어 나옵니다');
+      }
+      await page.close();
+    }
+  });
+
   test('상태를 다 묻기 전에는 아무도 밖에 없다', async () => {
     const page = await openPage('tests/statuses.html', { still: true, before: `localStorage.setItem('village', JSON.stringify({ version: 1, next: 2, seen: {}, cleared: 9, residents: [{ id: 'r1', home: 'h', name: '대장', look: null, notes: [] }] }));
       window.orca = { on() {}, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key) },
@@ -191,5 +213,17 @@ export default (test, openPage) => {
       check(!boxes.some((a, n) => boxes.slice(n + 1).some((b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h)), '겹칩니다');
       if (next > 1) for (const points of [way(land, 'r0', `r${next - 1}`, 2)]) check(points.every(([x], n) => x >= 0 && x < width && (!n || x === points[n - 1][0] || points[n][1] === points[n - 1][1])), '길이 끊기거나 화면을 벗어납니다');
     }
+  });
+
+  test('가려진 사이에 일어난 일은 같은 크기로 다시 보일 때 바로 그려지고, 새 날은 볼 때 시작된다', async () => {
+    const page = await openPage('demo/index.html', { still: true, before: `${seeded({ cleared: 20, shown: 3, day: '2020-01-01', opened: '2020-01-01' }).before} window.minutes = []; window.setInterval = (job) => minutes.push(job);` });
+    const lots = () => page.evaluate(`document.querySelectorAll('.place').length`);
+    check(await lots() === 3, `처음 본 날 자리가 ${await lots()}곳`);
+    await page.evaluate(`document.querySelector('main').style.display = 'none'; new Promise((done) => setTimeout(done, 60))`);
+    await page.evaluate(`{ const Real = Date; window.Date = class extends Real { constructor(...a) { super(...(a.length ? a : [Real.now() + 86400000])); } static now() { return Real.now() + 86400000; } }; } minutes.forEach((job) => job()); fake.agent({ home: 'home-5', key: 'k', state: 'work', since: 1, at: 1 })`);
+    check((await page.town()).shown === 13, '보지 않는 동안 자리가 열립니다');
+    await page.evaluate(`document.querySelector('main').style.display = ''; new Promise((done) => setTimeout(done, 100))`);
+    check(await page.evaluate(`document.querySelector('[data-bot="r6"]').classList.contains('is-work')`), '다시 보일 때 그리지 않습니다');
+    return page;
   });
 };

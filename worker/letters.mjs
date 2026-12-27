@@ -21,7 +21,7 @@ function requestOf(payload) {
   } catch { return null; }
 }
 
-const MOST = 200; // chats, questions and runs that are kept, as many as Orca lists messages
+const MOST = 150; // chats, questions and runs that are kept: together they stay far under what one value may take
 const AGAIN = 10 * 60000;
 const KIND = { question: 'ask', handoff: 'hand' };
 const chatOf = (handle) => (/^orca_session_id:(.+)$/i.exec(handle ?? '')?.[1] ?? '').toLowerCase();
@@ -43,24 +43,33 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
   const runs = new Map(); // run to the chat that leads it, null when two chats did
   // A chat that leads workers gets its mail as run:..., without a word about which chat that is. An answer tells: it goes to whoever asked.
   function told(rows) {
-    for (const { id, kind, from, to } of rows) if (kind && kind !== 'answer' && chatOf(from) && chatOf(to)) asked.set(id, { from: chatOf(from), to: chatOf(to) });
+    const chat = (handle) => chatOf(handle) || runs.get(runOf(handle));
+    const questions = () => { for (const { id, kind, from, to } of rows) if (kind && kind !== 'answer' && chat(from) && chat(to)) asked.set(id, { from: chat(from), to: chat(to) }); };
+    questions();
     for (const { kind, to, of } of rows) if (kind === 'answer' && runOf(to) && asked.has(of)) {
-      const { from: chat } = asked.get(of);
-      runs.set(runOf(to), (runs.get(runOf(to)) ?? chat) === chat && runs.get(runOf(to)) !== null ? chat : null);
+      const { from: leader } = asked.get(of);
+      const known = runs.get(runOf(to));
+      runs.delete(runOf(to)); // the last one heard of is the youngest
+      runs.set(runOf(to), (known ?? leader) === leader && known !== null ? leader : null);
     }
+    questions(); // those of the runs that are known now
   }
-  // The youngest of a map as pairs, for keeping.
-  const youngest = (map) => [...map].slice(-MOST);
+  // The youngest of a map as pairs, for keeping. The others are forgotten here too.
+  function youngest(map) {
+    for (const key of [...map.keys()].slice(0, -MOST)) map.delete(key);
+    return [...map];
+  }
   let written = '';
   let read = null;
   const recall = async () => {
     let known;
-    try { known = await kept.get(); } catch { /* then nothing is known */ }
-    const { chats = [], questions = [], leads = [] } = known ?? {};
+    try { known = await kept.get(); } catch { return false; } // asked again the next time, and nothing is written over it until then
+    const [chats, questions, leads] = ['chats', 'questions', 'leads'].map((name) => (Array.isArray(known?.[name]) ? known[name].filter(Array.isArray) : []));
     for (const [chat, home] of chats) homes.set(chat, home);
     for (const [id, from, to] of questions) asked.set(id, { from, to });
     for (const [run, chat] of leads) runs.set(run, chat);
     written = JSON.stringify([chats, questions, leads]);
+    return true;
   };
   // Only ids. If they cannot be kept, the mail is read all the same.
   async function keep() {
@@ -70,7 +79,8 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
     try { await kept.set({ chats, questions, leads }); written = text; } catch { /* the next time */ }
   }
   return async function letters() {
-    await (read ??= recall());
+    const recalled = await (read ??= recall());
+    if (!recalled) read = null;
     const all = parse(await run(COMMANDS.messages)).messages
       .map(({ sequence: n, id, type, from_handle: from, to_handle: to, created_at: at, payload: of }) => (
         { n, id, from, to, kind: KIND[type] ?? (type === 'status' && of ? 'answer' : null), at: Date.parse(at), of }))
@@ -83,7 +93,8 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
     }).filter(({ kind, from, to }) => kind && from && to);
     const unknown = rows.flatMap(({ from, to }) => [from, to]).filter((chat) => !homes.has(chat) && now() - (strangers.get(chat) ?? -Infinity) >= AGAIN);
     if (unknown.length) {
-      for (const { orcaSessionId, worktreeId } of parse(await run(COMMANDS.agents)).agents) if (orcaSessionId && worktreeId) homes.set(orcaSessionId.toLowerCase(), worktreeId);
+      const wrote = new Set(rows.flatMap(({ from, to }) => [from, to])); // the others would push out closed chats that did
+      for (const { orcaSessionId, worktreeId } of parse(await run(COMMANDS.agents)).agents) if (orcaSessionId && worktreeId && wrote.has(orcaSessionId.toLowerCase())) homes.set(orcaSessionId.toLowerCase(), worktreeId);
       for (const chat of rows.flatMap(({ from, to }) => [from, to])) if (homes.has(chat)) strangers.delete(chat); else strangers.set(chat, now());
     }
     // The chats that wrote last are the youngest.
@@ -92,7 +103,8 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
       homes.delete(chat);
       homes.set(chat, home);
     }
-    await keep();
+    if (recalled) await keep();
+    for (const [chat, at] of strangers) if (now() - at >= AGAIN) strangers.delete(chat);
     return rows.filter(({ from, to }) => homes.has(from) && homes.has(to))
       .map(({ n, id, from, to, kind, at, of }) => ({ n, id, from: homes.get(from), to: homes.get(to), kind, at, ...(kind === 'answer' && { of }) }));
   };

@@ -178,4 +178,57 @@ export default (test) => {
     const out = says(many, wide).split(',');
     check(out.length === 8 && new Set(out.map((one) => one.split(' ')[1])).size === 8, `밖에 ${out}`);
   });
+
+  test('읽는 사이에 쪽지가 합쳐져도 읽은 것이 새 쪽지로 되살아나지 않고, 많이 쌓인 창턱도 끝까지 줄며, 오래된 것부터 합친다', () => {
+    const village = made();
+    for (let i = 0; i < 20; i += 1) work(village, 'a', noon(1) + i * 70 * MIN);
+    const read = [...village.notes('r1')];
+    work(village, 'a', noon(4));
+    village.clear('r1', read, noon(4));
+    const works = village.notes('r1').reduce((sum, { count = 1 }) => sum + count, 0);
+    check(village.data.cleared + works === 21, `치운 ${village.data.cleared}장과 남은 일 ${works}개가 21이 아닙니다`);
+    const old = createVillage({ ...emptyVillage(), next: 2, residents: [{ id: 'r1', home: 'a', name: 'A', look: made().people()[0].look, notes: Array.from({ length: 52 }, (_, i) => ({ outcome: i % 3 ? 'done' : 'failed', at: noon(1) + i * 70 * MIN })) }] });
+    work(old, 'a', noon(20));
+    check(old.notes('r1').length === 20 && old.notes('r1').reduce((sum, { count = 1 }) => sum + count, 0) === 53, `52장이 ${old.notes('r1').length}장으로`);
+    const mixed = made();
+    work(mixed, 'a', noon(1));
+    for (let i = 1; i <= 18; i += 1) work(mixed, 'a', noon(1) + i * 70 * MIN, { outcome: 'failed' });
+    for (const i of [19, 21]) work(mixed, 'a', noon(1) + i * 70 * MIN);
+    check(mixed.notes('r1')[0].outcome === 'done' && !mixed.notes('r1')[0].count, '멀리 떨어진 쪽지를 먼저 합칩니다');
+  });
+
+  test('도운 일은 그 일의 쪽지에만 붙고, 마을이 생기기 전의 답은 나중에 알게 되어도 도운 일이 아니다', () => {
+    const village = made();
+    work(village, 'a', noon(5) + 120 * MIN, { outcome: 'failed' });
+    village.letters([], noon(5));
+    village.letters([letter(1, 'b', 'a', 'ask', noon(5)), letter(2, 'a', 'b', 'answer', noon(5) + 1, 1)], noon(5));
+    work(village, 'a', noon(5) + 60 * MIN);
+    check(village.notes('r1').map(({ outcome, with: others }) => `${outcome} ${others ?? '-'}`).join() === 'done r2,failed -', `쪽지가 ${JSON.stringify(village.notes('r1'))}`);
+    const late = made(['a']);
+    const old = [letter(1, 'a', 'b', 'ask', noon(4)), letter(2, 'b', 'a', 'answer', noon(4), 1)];
+    late.letters(old, noon(5));
+    late.place({ home: 'b', name: 'B', bot: true });
+    late.letters(old, noon(5));
+    work(late, 'b', noon(5));
+    late.clear('r2', late.notes('r2'), noon(5));
+    check(!late.data.ties, '설치하기 전의 답으로 전구가 켜집니다');
+  });
+
+  test('시계가 뒤로 갔다 와도 날이 거듭 시작되지 않고, 기다리는 봇은 한 번만 세며, 뒤섞인 시각의 편지를 다시 세지 않는다', () => {
+    const village = made();
+    village.tick(noon(10));
+    for (let i = 0; i < 20; i += 1) { work(village, 'a', noon(10), { outcome: i % 2 ? 'done' : 'failed' }); village.clear('r1', village.notes('r1'), noon(10)); }
+    for (const day of [9, 10, 9, 10]) village.tick(noon(day));
+    check(shownOf(village.data) === 7, `자리가 ${shownOf(village.data)}장까지 열립니다`);
+    village.tick(noon(11));
+    check(shownOf(village.data) === 13, '다음 날 열리지 않습니다');
+    const waits = { key: 'w', state: 'wait', since: noon(11), at: noon(11) };
+    village.agent({ home: 'a', ...waits });
+    village.data.days = {};
+    village.roster('a', [waits]);
+    check(!Object.keys(village.data.days).length, '물을 때마다 다시 기다린다고 합니다');
+    village.letters([letter(10, 'a', 'b', 'ask', noon(11) + 5000), letter(11, 'a', 'b', 'ask', noon(11) + 1000)], noon(11));
+    village.letters([letter(10, 'a', 'b', 'ask', noon(11) + 5000)], noon(11));
+    check(village.pairs()[0].asks === 2, `편지를 ${village.pairs()[0].asks}번 셉니다`);
+  });
 };

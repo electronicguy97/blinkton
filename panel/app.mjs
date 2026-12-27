@@ -83,7 +83,7 @@ export async function startApp(root, source, storage) {
     // The newest place first, so somebody sits where something is new.
     const out = outings(asked ? people : [], [...lots.filter(({ full }) => full).reverse().map(({ id }) => ({ id, seats: 1 })), { id: 'square', seats: 2 }], hour);
     return {
-      hour, sky, first, lots, out, cleared: village.data.cleared, grown: shownOf(village.data),
+      hour, sky, first, lots, out, asked, cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', lost && 'lost'].filter(Boolean),
       people, teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
     };
@@ -110,7 +110,8 @@ export async function startApp(root, source, storage) {
   const { letters } = report;
   report.letters = (list) => { told = true; letters(list); };
   report.lost = (is) => { if (lost !== is) { lost = is; draw(); } };
-  const minute = () => { village.tick(); show(); }; // the minutes on the pages, a new hour and a new day
+  // The minutes on the pages, a new hour and a new day, which begins when somebody sees it.
+  const minute = () => { if (root.clientWidth && !document.hidden) village.tick(); show(); };
   minute();
   setInterval(minute, 60000);
   await source.start(report, village.homes(), village.unnamed());

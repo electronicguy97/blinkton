@@ -261,7 +261,7 @@ export default (test) => {
     await Promise.all(waiting);
     assert.deepEqual(saved, [1, 500]);
     assert.ok(times[1] - times[0] >= 990);
-    assert.equal(storage.calls.length, 18);
+    assert.equal(storage.calls.length, 24);
     assert.equal((await read(storage)).cleared, 500);
   });
 
@@ -285,5 +285,68 @@ export default (test) => {
       const { cleared, seen } = await read(storage).catch((error) => assert.fail(`${n}번째에 ${error.message}`));
       assert.ok(cleared > 0 && seen[`chat ${cleared}`], `${n}번째에 ${cleared}, ${JSON.stringify(seen)}`);
     }
+  });
+
+  test('한 패널이 저장하다 쉬는 사이 다른 패널이 여러 번 저장해도 마을은 열린다', async () => {
+    const storage = memory({ village: town(2) });
+    await openAnywhere(storage);
+    const a = await openAnywhere(storage);
+    a.data.seen.first = { done: true, at: 1 };
+    await a.save(a.data);
+    const b = await openAnywhere(storage);
+    let go = null;
+    const set = storage.set;
+    storage.set = async (key, value) => {
+      if (key === 'v2.previous' && !go) await new Promise((done) => { go = done; }); // b stops just before it tells of its pages
+      return set(key, value);
+    };
+    b.data.cleared = 50;
+    const slow = b.save(b.data);
+    for (let i = 0; i < 200 && !go; i += 1) await new Promise(setImmediate);
+    assert.ok(go, '멈추지 않습니다');
+    for (const n of [1, 2, 3]) { a.data.seen[`chat ${n}`] = { done: true, at: n }; await a.save(a.data); }
+    go();
+    await slow.catch(() => {});
+    assert.ok([0, 50].includes((await read(storage)).cleared));
+    await b.save(b.data);
+    assert.equal((await read(storage)).cleared, 50);
+  });
+
+  test('첫 옮기기에서 앞 판의 자리만 깨져도 0.1의 마을에서 다시 옮긴다', async () => {
+    const village = town(1);
+    const storage = memory({ village, 'v2.previous': 'torn' });
+    assert.deepEqual(await read(storage), { ...village, version: 2 });
+  });
+
+  test('머리의 JSON이 깨진 뒤에도 앞 판에서 이어 저장한다', async () => {
+    const storage = memory({ village: town(1) });
+    await openStore(storage);
+    const { get, set } = storage;
+    let torn = true;
+    storage.get = (key) => (torn && key === 'v2.head' ? JSON.parse('{') : get(key));
+    storage.set = (key, value) => { if (key === 'v2.head') torn = false; return set(key, value); };
+    const store = await openStore(storage);
+    store.data.cleared = 9;
+    await store.save(store.data);
+    assert.equal((await read(storage)).cleared, 9);
+  });
+
+  test('답을 잃거나 자리가 모자라 실패한 저장은 쓰지 않는 쪽을 남기지 않는다', async () => {
+    const seed = memory({ village: town(2) });
+    await openStore(seed);
+    await Promise.all([false, true].flatMap((after) => [1, 2, 3, 4, 5, 6].map(async (stop) => {
+      const storage = memory(seed.values, stop, after);
+      const store = await openAnywhere(storage);
+      store.data.cleared = 5;
+      store.data.seen.extra = { done: true, at: 1 };
+      await store.save(store.data).catch(() => {});
+      store.data.cleared = 6;
+      await store.save(store.data).catch(() => store.save(store.data)); // the cut may come only now
+      const { 'v2.head': head, 'v2.previous': back } = storage.values;
+      const used = new Set([head, back].flatMap(({ pages }) => Object.entries(pages).flatMap(([part, list]) => list.map((n, i) => `v2.${part}.${i}.${n}`))));
+      const left = Object.keys(storage.values).filter((key) => /^v2\..*\d$/.test(key) && !used.has(key));
+      assert.deepEqual(left, [], `${stop}번째에서 끊긴 뒤`);
+      assert.equal((await read(storage)).cleared, 6);
+    })));
   });
 };

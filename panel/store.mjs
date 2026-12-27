@@ -102,27 +102,32 @@ async function read(storage, head) {
   return { head, pages, parts, data: join(parts) };
 }
 
-async function load(storage) {
-  // A JSON-backed store can reject a torn head before returning its value.
-  // Other read failures must not turn into a rollback.
-  async function getHead(name) {
-    try { return await storage.get(name); }
-    catch (error) {
-      if (error instanceof SyntaxError) return {};
-      throw error;
-    }
+// A JSON-backed store can reject a torn head before returning its value.
+// Other read failures must not turn into a rollback.
+async function getHead(storage, name) {
+  try { return await storage.get(name); }
+  catch (error) {
+    if (error instanceof SyntaxError) return {};
+    throw error;
   }
-  const head = await getHead(HEAD);
-  const previous = await getHead(BACK);
+}
+const isHead = async (storage, head) => JSON.stringify(await getHead(storage, HEAD) ?? null) === JSON.stringify(head ?? null);
+
+async function load(storage) {
+  const head = await getHead(storage, HEAD);
+  const previous = await getHead(storage, BACK);
   const backup = valid(previous) ? previous : null;
   const primary = valid(head) ? head : null;
   const current = await read(storage, primary);
   if (current) return { ...current, backup };
   const restored = await read(storage, backup);
-  if (restored) return { ...restored, backup, failed: primary?.revision };
-  if (head != null || previous != null) throw new Error('unreadable village');
+  if (restored) return { ...restored, backup, failed: primary?.revision, torn: true };
+  // Without a head nothing was ever finished here, and the village of before is still whole.
+  if (head != null) throw new Error('unreadable village');
   return {};
 }
+
+const RACED = new Error('another panel saved meanwhile');
 
 async function write(storage, last, parts, retired, jump) {
   const revision = Math.max(last.head?.revision ?? 0, last.failed ?? 0) + 1 + jump();
@@ -147,16 +152,17 @@ async function write(storage, last, parts, retired, jump) {
     const stored = await storage.get(name);
     if (stored !== value && JSON.stringify(stored) !== JSON.stringify(value)) throw new Error(`incomplete write: ${name}`);
   }
+  // Pages that no head tells of go away, those of a write that fails as well.
+  for (const name of [...changed.map(([page]) => page), ...(last.backup ? keys(last.backup) : [])]) retired.add(name);
   for (const [name, text] of changed) await put(name, text);
+  // The other one may take away pages this head shares, so this is asked again at the last moment.
+  const alone = async () => { if (last.head && !last.torn && !await isHead(storage, last.head)) throw RACED; };
+  await alone();
   // On the first save the verified pages themselves are the only fallback.
   const backup = last.head ?? head;
   if (JSON.stringify(backup) !== JSON.stringify(last.backup)) await put(BACK, backup);
+  await alone();
   await put(HEAD, head);
-
-  if (last.backup) {
-    const keep = new Set([...keys(head), ...keys(backup)]);
-    for (const name of keys(last.backup)) if (!keep.has(name)) retired.add(name);
-  }
   return { head, backup, pages, parts };
 }
 
@@ -182,6 +188,31 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   let pending;
   let writing;
   const same = (a, b) => PARTS.every((part) => a[part] === b?.[part]);
+  async function keep(parts) {
+    for (let tries = 3; ; tries -= 1) {
+      try {
+        // A failed call may have reached storage before its reply was lost.
+        last ??= await load(storage);
+        if (same(parts, last.parts)) return;
+        next = performance.now() + 1000;
+        // Another panel may have saved since. Go on from what is there now.
+        if (last.head && !await isHead(storage, last.head)) last = await load(storage);
+        last = await write(storage, last, parts, retired, jump);
+        return;
+      } catch (error) {
+        if (error !== RACED || tries === 1) throw error;
+        last = null;
+      }
+    }
+  }
+  async function sweep() {
+    if (!retired.size) return;
+    const used = new Set([await getHead(storage, HEAD), await getHead(storage, BACK)].filter(valid).flatMap(keys));
+    for (const name of retired) {
+      if (!used.has(name)) await storage.delete(name);
+      retired.delete(name);
+    }
+  }
   async function drain() {
     while (pending) {
       const delay = next - performance.now();
@@ -189,21 +220,12 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       writing = pending;
       pending = null;
       try {
-        // A failed call may have reached storage before its reply was lost.
-        last ??= await load(storage);
-        if (!same(writing.parts, last.parts)) {
-          next = performance.now() + 1000;
-          // Another panel may have saved since. Go on from what is there now.
-          if (last.head && JSON.stringify(await storage.get(HEAD)) !== JSON.stringify(last.head)) last = await load(storage);
-          last = await write(storage, last, writing.parts, retired, jump);
-        }
-        for (const name of retired) {
-          await storage.delete(name);
-          retired.delete(name);
-        }
+        await keep(writing.parts);
+        await sweep();
         writing.resolve();
       } catch (error) {
         last = null;
+        await sweep().catch(() => {}); // what was written in vain would only take room
         writing.reject(error);
       } finally { writing = null; }
     }

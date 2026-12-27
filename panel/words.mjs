@@ -68,6 +68,9 @@ export const WORDS = {
     calmMailSub: 'When one bot asks another, you can follow it here.',
     quiet: 'Nothing on the way.',
     asking: 'Checking the mail.',
+    onRoad: 'See this way in the village',
+    sameHouse: 'same house',
+    bulbs: (n) => count(n, 'bulb'),
 
     toGo: (n) => count(n, 'more note'),
     goNotes: 'Go to notes',
@@ -221,6 +224,9 @@ export const WORDS = {
     calmMailSub: '봇이 다른 봇에게 일을 맡기면 여기에서 볼 수 있습니다.',
     quiet: '지금 오가는 편지가 없습니다.',
     asking: '편지를 확인하고 있습니다.',
+    onRoad: '마을에서 이 길 보기',
+    sameHouse: '같은 집',
+    bulbs: (n) => `전구 ${n}`,
 
     toGo: (n) => `쪽지 ${n}장 더`,
     goNotes: '쪽지 보러 가기',

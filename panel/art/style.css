@@ -41,10 +41,11 @@ small { display: block; color: var(--ink-soft); font-size: 14px; }
 .plate { overflow: hidden; background: #2a1c33; font-size: 14px; line-height: 18px; text-align: center; white-space: nowrap; text-overflow: ellipsis; }
 .is-rest .plate { color: #b9ae9d; } .is-wait .plate { background: var(--lamp); color: #1b1f3b; } .home:hover .plate { box-shadow: 0 0 0 2px var(--lamp); }
 .knock { z-index: 3; animation: knock .7s steps(2) infinite; } @keyframes knock { 50% { transform: translateY(-4px); } }
-.badge { z-index: 2; left: -1px; top: 0; min-width: 30px; height: 28px; border: 2px solid var(--rope); outline: 2px solid var(--edge); background: var(--edge); } .badge b { display: block; font: 18px/24px PixelTitle, Pixel; text-align: center; }
+.badge { z-index: 2; left: -1px; top: 0; min-width: 30px; height: 28px; border: 2px solid var(--rope); outline: 2px solid var(--edge); background: var(--edge); } .is-out .badge { top: 20px; } .badge b { display: block; font: 18px/24px PixelTitle, Pixel; text-align: center; }
 .sign { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; } .sign canvas { flex: none; margin-right: 5px; }
 .sign span { overflow: hidden; padding: 0 8px; border: 2px solid var(--edge); background: #e6c98f; color: #2a1c33; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; } .sign:hover span { background: var(--lamp); }
-.letter { z-index: 5; pointer-events: none; }
+.letter { z-index: 5; pointer-events: none; } .is-walking { z-index: 6; overflow: hidden; } .is-walking canvas { --n: 2; animation: film .36s steps(2) infinite; }
+.roads .is-shown { animation: shown .5s steps(2) 6; } @keyframes shown { 50% { opacity: .2; } }
 .hello { padding: 14px 16px; text-align: center; }
 .notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; background: var(--shade-dark); border-bottom: 2px solid var(--edge); font-size: 15px; }
 .below { position: absolute; bottom: 8px; left: 50%; z-index: 5; white-space: nowrap; transform: translateX(-50%); }
@@ -97,6 +98,6 @@ select, input { width: 100%; min-width: 0; min-height: 40px; padding: 3px 6px; b
 /* A card over the page */
 .over { position: absolute; inset: auto 0 0; z-index: 6; } .card { display: grid; gap: 8px; max-height: 600px; overflow: auto; padding: 14px 10px 10px; border-top: 3px solid var(--lamp); background: var(--paper); box-shadow: 0 -6px 0 rgb(0 0 0 / .35); } .rename { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
 .over > .said { margin: 8px; padding: 10px; border: 2px solid var(--lamp); background: var(--edge); text-align: center; font-size: 15px; }
-@media (prefers-reduced-motion: reduce) { .pane canvas, .knock { animation: none !important; } .is-wait .pane canvas { transform: translateX(-25%); } }
+@media (prefers-reduced-motion: reduce) { .pane canvas, .knock, .is-shown { animation: none !important; } .is-wait .pane canvas { transform: translateX(-25%); } }
 .is-far canvas, .is-far .knock { animation-play-state: paused; }
 

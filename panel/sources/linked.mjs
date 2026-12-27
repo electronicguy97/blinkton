@@ -3,6 +3,8 @@ import { orcaSource, seen, whileSeen } from './orca.mjs';
 
 const SOON = 1500; // a message makes a bot start or stop, and is written a moment around that
 const APART = 10000; // at most one look in this time
+const WAITING = 5 * 60000; // while somebody waits for an answer it is looked for this often, for it may come without an event
+const GIVEN_UP = 3 * 60 * 60000; // see village.mjs
 const LATE = 5 * 60000; // a new bot may be there before its guide is written, so it is looked for this long
 
 export function linkedSource(orca) {
@@ -17,6 +19,7 @@ export function linkedSource(orca) {
       const met = new Map(); // home to when it was first seen here
       const looking = new Set(); // for every list of places on its way, the homes removed since it was asked for
       let failed = false; // the last look at the letters
+      let waits = false; // whether a question had no answer then
       let timer = null;
       let looked = 0;
       let told = 0; // when something last happened that may come with a message
@@ -32,7 +35,8 @@ export function linkedSource(orca) {
         const before = new Set(known);
         const { places: list, whole } = await orca.plugin.request('places');
         // Whoever moved in since the question is not on the list yet.
-        if (whole) report.only([...list.map(({ home }) => home), ...[...known].filter((home) => !before.has(home))]);
+        const left = whole ? report.only([...list.map(({ home }) => home), ...[...known].filter((home) => !before.has(home))]) : [];
+        for (const home of left) for (const kept of [known, settled, met]) kept.delete(home); // made again it is a new one
         const all = list.filter(({ home, here }) => here || known.has(home));
         const fresh = all.filter(({ home }) => !settled.has(home));
         const bots = fresh.filter(({ bot }) => bot).map(({ home }) => home);
@@ -52,11 +56,13 @@ export function linkedSource(orca) {
         await seen();
         looked = Date.now();
         try {
-          report.letters(await orca.plugin.request('letters'));
+          const list = await orca.plugin.request('letters');
+          const answered = new Set(list.map(({ of }) => of));
+          waits = list.some(({ id, kind, at }) => kind === 'ask' && !answered.has(id) && Date.now() - at < GIVEN_UP);
           failed = false;
-        } catch { failed = true; }
+          report.letters(list);
+        } catch { failed = true; } finally { timer = null; }
         report.lost(failed);
-        timer = null;
         if (looked - told < SOON) wait(); // its message may not have been written yet
       }
       function wait() { timer ??= setTimeout(look, Math.max(SOON + 100, looked + APART - Date.now())); }
@@ -68,7 +74,7 @@ export function linkedSource(orca) {
       await places().catch(() => report.lost(true));
       timer = setTimeout(look, 0);
       whileSeen(() => { // a new bot, a new name. Runs a command only when the last one failed.
-        if (failed) soon();
+        if (failed) soon(); else if (waits && Date.now() - looked >= WAITING) wait();
         return places().catch(() => {});
       });
       await statuses.start({

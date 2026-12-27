@@ -134,42 +134,47 @@ export function createVillage(data = emptyVillage()) {
     const { notes } = resident;
     const last = notes.at(-1);
     const from = last?.from ?? last?.at;
+    let written;
     if (last?.outcome === outcome && reported >= from && reported - from < STRETCH) {
       const later = reported >= last.at ? { at: reported, ...(pane && { pane }) } : {}; // the chat is the one that ended last
-      notes[notes.length - 1] = { ...last, from, count: (last.count ?? 1) + 1, ...later };
+      written = { ...last, from, count: (last.count ?? 1) + 1, ...later };
+      notes[notes.length - 1] = written;
     } else {
-      notes.push(numbered({ outcome, at: reported, ...(pane && { pane }) }));
+      written = numbered({ outcome, at: reported, ...(pane && { pane }) });
+      notes.push(written);
       notes.sort((a, b) => a.at - b.at); // one can be told late
     }
-    if (notes.length > SILL) crowd(resident);
-    if (!resident.helped || spoiled(outcome)) return;
-    share(resident, resident.helped);
-    delete resident.helped;
+    if (resident.helped && !spoiled(outcome)) {
+      share(resident, written, resident.helped);
+      delete resident.helped;
+    }
+    while (notes.length > SILL) crowd(resident);
   }
 
   function numbered(note) {
     data.note = (data.note ?? 0) + 1;
     return { n: data.note, ...note };
   }
-  // Two of the oldest notes that ended alike become one, so nothing is forgotten and the sill has an end.
+  // Two of the oldest notes that ended alike become one, so nothing is forgotten and the sill has an end. It is a new one:
+  // whoever is reading the two has not read this.
   function crowd({ notes }) {
-    const kind = [...new Set(notes.map(({ outcome }) => outcome))].map((outcome) => notes.filter((note) => note.outcome === outcome)).find(({ length }) => length > 2);
+    const kind = [...new Set(notes.map(({ outcome }) => outcome))].map((outcome) => notes.filter((note) => note.outcome === outcome)).filter(({ length }) => length > 2).sort(([, a], [, b]) => a.at - b.at)[0];
     const [a, b] = kind;
-    const { with: _, ...rest } = b;
+    const { with: _, n, ...rest } = b;
     const helped = both(a.with, b.with);
-    notes[notes.indexOf(b)] = { ...rest, from: a.from ?? a.at, count: (a.count ?? 1) + (b.count ?? 1), ...(helped.length && { with: helped }) };
+    notes[notes.indexOf(b)] = numbered({ ...rest, from: a.from ?? a.at, count: (a.count ?? 1) + (b.count ?? 1), ...(helped.length && { with: helped }) });
     notes.splice(notes.indexOf(a), 1);
   }
 
-  // Writes on the last note for whom its work was.
-  function share({ notes }, ids) {
-    notes[notes.length - 1] = { ...notes.at(-1), with: both(notes.at(-1).with, ids) };
+  // Writes on a note for whom its work was.
+  function share({ notes }, note, ids) {
+    notes[notes.indexOf(note)] = { ...note, with: both(note.with, ids) };
   }
 
   // A bot answered another one. The note about that work may be there already, or come when the bot is done.
   function answered(resident, id, sent) {
     const last = resident.notes.at(-1);
-    if (last && last.at >= sent && !spoiled(last.outcome)) share(resident, [id]);
+    if (last && last.at >= sent && !spoiled(last.outcome)) share(resident, last, [id]);
     else resident.helped = both(resident.helped, [id]);
   }
 
@@ -204,8 +209,9 @@ export function createVillage(data = emptyVillage()) {
     tick(time = Date.now()) {
       const day = dayOf(time);
       if (data.day === day) return;
+      const back = data.day > day; // the clock was put back: that day began before
       data.day = day;
-      happen(data, { type: 'day.began', at: time });
+      if (!back) happen(data, { type: 'day.began', at: time });
     },
     // An agent changed: { home, key, state: 'work' | 'wait' | 'done', since, at,
     //   pane: where the agent is in Orca, if told,
@@ -219,7 +225,8 @@ export function createVillage(data = emptyVillage()) {
     // Everything that runs in a home right now, in the same shape. Whatever is not in it has ended.
     roster(home, agents) {
       const before = new Map(now);
-      for (const [key, agent] of now) if (agent.home === home) now.delete(key);
+      const listed = new Set(agents.map(({ key }) => key));
+      for (const [key, agent] of now) if (agent.home === home && !listed.has(key)) now.delete(key);
       for (const agent of agents) this.agent({ ...agent, home, pane: before.get(agent.key)?.pane }, true);
     },
     // Everything bots sent each other lately, oldest first, the same ones again each time:
@@ -227,6 +234,7 @@ export function createVillage(data = emptyVillage()) {
     // n only grows. from and to are homes. of: the id of what an answer answers.
     letters(list, time = Date.now()) {
       const heard = data.heard ?? Infinity; // whatever was sent before the first look is no work of this village
+      data.firstHeard ??= data.heard ?? list.at(-1)?.n ?? 0;
       const last = list.at(-1);
       // Orca began to number from the start again: everything newer than the last look is new.
       const again = last && last.n < (data.counted ?? 0) && last.at > (data.countedAt ?? Infinity);
@@ -246,13 +254,14 @@ export function createVillage(data = emptyVillage()) {
         if (!fresh) continue;
         if (!a || !b) { missed.add(n); continue; }
         happen(data, { type: kind === 'answer' ? 'mail.answered' : 'mail.asked', pair: pairOf(a.id, b.id), at: sent });
-        if (kind === 'answer' && (again || n > heard || (missed.has(n) && heard !== Infinity))) answered(a, b.id, sent);
+        if (kind === 'answer' && (again || n > heard || (missed.has(n) && n > data.firstHeard))) answered(a, b.id, sent);
         missed.delete(n);
       }
       if (last) {
         data.heard = again ? last.n : Math.max(data.heard ?? 0, last.n);
         data.counted = again ? last.n : Math.max(counted, last.n);
-        data.countedAt = Math.max(data.countedAt ?? 0, last.at);
+        data.countedAt = Math.max(data.countedAt ?? 0, ...list.map(({ at: sent }) => sent)); // clocks differ
+        if (again) data.firstHeard = 0;
       } else data.heard ??= 0;
       if (missed.size) data.missed = [...missed].slice(-MISSED); else delete data.missed;
       if (data.pairs) gather(time);
@@ -272,10 +281,12 @@ export function createVillage(data = emptyVillage()) {
       if (near) at(home).near = true;
     },
     // All homes there are. A bot of this computer that is not among them was removed while nobody listened. One that lives
-    // somewhere else may only be out of reach.
+    // somewhere else may only be out of reach. Out: those that left.
     only(homes) {
       const all = new Set(homes);
-      for (const { home, bot, near } of [...data.residents]) if (home && bot && near && !all.has(home)) this.gone(home);
+      const left = data.residents.filter(({ home, bot, near }) => home && bot && near && !all.has(home)).map(({ home }) => home);
+      for (const home of left) this.gone(home);
+      return left;
     },
     // A name for the plate only. The bot keeps its own in Orca.
     call(id, nick) {

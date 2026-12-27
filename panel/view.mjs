@@ -1,6 +1,6 @@
 // The panel: four tabs, one page under them, and a card over it. It draws from one plain state (app.mjs puts it together)
 // and, on the next state, redraws only what changed. It knows nothing about where the state comes from.
-//   a page = (ui, ...what it is about) => { className, blocks(state), after?(state), leave?(), about?(state) }
+//   a page = (ui, ...what it is about) => { className, blocks(state), after?(state), leave?(), about?(state), show?(what) }
 //     blocks: see filler in parts.mjs. after: called when they stand, and on every scroll. about: false when what it is about is gone
 import { drawTab, TAB_H, TAB_W } from './art/icons.mjs';
 import { botPage, setup } from './pages/setup.mjs';
@@ -53,13 +53,14 @@ export function createView(root, on) {
     width: () => Math.floor(main.clientWidth / K),
     state: () => state,
     redraw: () => draw(),
-    // Another tab from its top, or where selector is.
-    go(to, selector) {
+    // Another tab from its top, or where selector is. what: what that page shows for a moment, see its show.
+    go(to, selector, what) {
       ui.closeCard();
       tab = to;
       if (!roots.has(tab)) roots.set(tab, make(TABS[tab], []));
       open = [roots.get(tab)];
       top().scrolled = 0;
+      if (what) top().show(what);
       see(top());
       const target = selector && main.querySelector(selector);
       target?.scrollIntoView({ block: 'center' });
@@ -153,7 +154,7 @@ export function createView(root, on) {
   // In the next frame: drawing inside the observer changes the size it watches, which Orca logs as an error.
   new ResizeObserver(() => requestAnimationFrame(() => {
     const now = `${main.clientWidth} ${main.clientHeight}`;
-    if (now === size) return;
+    if (now === size && !next) return; // seen again as it was, but something happened meanwhile
     size = now;
     draw();
   })).observe(main);

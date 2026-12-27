@@ -7,16 +7,18 @@ import { drawCovered, drawHouses, drawPavement, drawPlace, drawSteps, drawStones
 import { drawSquare, spots, SQUARE_H } from '../art/square.mjs';
 import { drawRopes, PATH, PLATE_H, ropeColour } from '../art/street.mjs';
 import { drawGround, HOURS, LOT_W } from '../art/town.mjs';
-import { BOT_H, BOT_W, drawAway, drawBot } from '../art/villager.mjs';
+import { BOT_H, BOT_W, DOG_H, DOG_W, drawAway, drawBot, drawDog } from '../art/villager.mjs';
 import { FRAMES, WIN_H, WIN_W } from '../art/windows.mjs';
 import { at, button, calmly, el, face, icon, K, paint, strip } from '../parts.mjs';
 import { CUP, LANTERNS, together } from '../rules.mjs';
+import { walk } from '../walk.mjs';
 import { language, t } from '../words.mjs';
 import { minutes } from './notes.mjs';
 import { board, placeCard } from './square.mjs';
 import { teamCard } from './team.mjs';
 
 const MANY = 6; // with more bots there is a row to find one
+const DOGS = 3; // with more letters on their way only the stones are lit
 const GRASS = 40; // the grass of a lot without its pavement
 
 const KNOCK = ['..ooooooooo..', '.oyyyyyyyyyo.', 'oyyyyyyyyyyyo', 'oyyyykkkyyyyo', 'oyyyykkkyyyyo', 'oyyyykkkyyyyo', 'oyyyyykyyyyyo', 'oyyyyyyyyyyyo', 'oyyyykkkyyyyo', 'oyyyyyyyyyyyo', '.oyyyyyyyyyo.', '..oooyyoooo..', '....oyo......', '....oo.......'];
@@ -25,6 +27,15 @@ export const REPLY = ['ooooooooooo', 'owwwwwwwnwo', 'owwwwwwnnwo', 'ownwwwnnwwo'
 
 // How many Korean letters wide a name is. Four fit a plate, and five when they stand close.
 const broad = (name) => [...name].reduce((sum, letter) => sum + (letter > '\u2e80' ? 1 : 0.6), 0);
+
+// The first part of a way, up to so much of its length.
+function part(points, much) {
+  const long = points.slice(1).map(([x, y], i) => Math.abs(x - points[i][0]) + Math.abs(y - points[i][1]));
+  let left = long.reduce((sum, one) => sum + one, 0) * much;
+  const out = [points[0]];
+  for (let i = 0; i < long.length && left > 0; left -= long[i], i += 1) out.push(points[i + 1].map((v, axis) => Math.round(points[i][axis] + (v - points[i][axis]) * Math.min(1, left / (long[i] || 1)))));
+  return out;
+}
 
 const url = (canvas) => `url(${canvas.toDataURL()})`;
 const kept = {}; // hour to its sky, the grass around everything and the lawn of a row of places
@@ -75,6 +86,9 @@ export function village(ui) {
   squareBox.dataset.spot = 'box';
   land.append(ground, squareBoard, squareBox, roads);
   let tops = new Map(); // bot id to where its window was
+  let watched = false; // whether somebody saw the last picture, with everybody where they belong
+  let pointed = null; // the way somebody asked to see: 'from to'
+  let unpoint;
 
   // What nobody sees does not move.
   const sight = new IntersectionObserver((seen) => { for (const { target, isIntersecting } of seen) target.classList.toggle('is-far', !isIntersecting); }, { root: ui.main, rootMargin: '60px' });
@@ -175,7 +189,7 @@ export function village(ui) {
   }
 
   // The ways of all letters: lit stones on the road between two houses, a rope inside one.
-  function updateRoads(plan, talks, by) {
+  function updateRoads(plan, talks, by, hour) {
     const ways = [];
     const inside = new Map(); // a house to the talks in it
     const track = new Map(); // who asked to its lane
@@ -187,43 +201,43 @@ export function village(ui) {
       const points = way(plan, talk.from, talk.to, track.get(talk.from));
       const ys = points.map(([, y]) => y);
       const [from, to] = [Math.min(...ys), Math.max(...ys) + 3];
-      ways.push({ talk, points, picture: () => at(paint(drawStones(points, colour, plan.width, from, to), plan.width, to - from), 0, from) });
+      ways.push({ talk, points, road: true, picture: () => at(paint(drawStones(points, colour, plan.width, from, to), plan.width, to - from), 0, from) });
     }
     for (const [{ x, y, w, h }, own] of inside) {
       const local = { width: w, height: h, homes: new Map([...plan.homes].map(([id, home]) => [id, { x: home.x - x, y: home.y - y, rail: Math.floor(home.y - y + WIN_H + PLATE_H + 3.5) }])) };
       const roped = drawRopes(local, own, (id) => by.get(id).look.colour);
       roped.talks.forEach((talk, i) => ways.push({ talk, points: talk.points.map(([a, b]) => [a + x, b + y]), picture: i ? null : () => at(paint(roped.px, w, h), x, y) }));
     }
-    roads.replaceChildren(...ways.flatMap(({ picture }) => (picture ? [picture()] : [])));
+    roads.replaceChildren(...ways.flatMap(({ talk, picture }) => {
+      const node = picture?.();
+      node?.classList.toggle('is-shown', pointed === `${talk.from} ${talk.to}`);
+      return node ?? [];
+    }));
 
-    // One letter goes once along its way and stays close to the end it went to.
+    // Inside a house a letter goes along the rope. Between houses the dog carries it once, and then the stones wait alone.
     const now = new Set();
-    for (const { talk: { from, to, phase, at: sent }, points } of ways) if (phase !== 'wait') {
+    let dogs = 0;
+    for (const { talk: { from, to, phase, at: sent }, points, road } of ways) if (phase !== 'wait') {
+      if (road && (dogs += 1) > DOGS) continue;
       const key = `${from} ${to} ${phase} ${sent}`;
       now.add(key);
+      const path = phase === 'reply' ? [...points].reverse() : points;
+      const [w, h] = road ? [DOG_W, DOG_H] : [11, 8];
+      const trip = (road ? path.map(([x, y]) => [x, y + 4]) : part(path, 0.7).map(([x, y]) => [x, y + 6])).map(([x, y]) => [Math.max(w / 2, Math.min(plan.width - w / 2, x)), y]);
+      const [x, y] = trip.at(-1);
       const isNew = !letters.has(key);
       if (isNew) {
-        const node = el('span', `letter is-${phase}`);
-        node.append(icon(phase === 'reply' ? REPLY : LETTER));
+        const node = el('span', `letter is-${phase}${road ? ' is-dog' : ''}`);
         letters.set(key, node);
         land.append(node);
       }
-      const path = phase === 'reply' ? [...points].reverse() : points;
-      const far = [0];
-      for (let i = 1; i < path.length; i += 1) far.push(far[i - 1] + Math.abs(path[i][0] - path[i - 1][0]) + Math.abs(path[i][1] - path[i - 1][1]));
-      const all = far.at(-1);
-      const move = ([x, y]) => `translate(${Math.max(0, Math.min(plan.width - 11, x - 5)) * K}px, ${(y - 2) * K}px)`;
-      const stop = all * 0.7;
-      const i = Math.max(1, far.findIndex((f) => f >= stop));
-      const part = (stop - far[i - 1]) / (far[i] - far[i - 1] || 1);
-      const rest = path[i].map((v, axis) => Math.round(path[i - 1][axis] + (v - path[i - 1][axis]) * part));
-      const node = letters.get(key);
-      node.style.transform = move(rest);
-      if (isNew && behavior === 'smooth') {
-        const steps = [...path.slice(0, i), rest];
-        const long = [...far.slice(0, i), stop];
-        node.animate(steps.map((point, n) => ({ transform: move(point), offset: long[n] / stop })), { duration: Math.min(12000, 500 + all * 14), easing: 'linear' });
-      }
+      const node = at(letters.get(key), x - w / 2, y - h, w, h);
+      const dog = (steps) => paint(steps.map((step) => drawDog(hour, { kind: phase === 'reply' ? 'answer' : 'ask', step })), DOG_W, DOG_H, K, steps.length);
+      if (isNew || node.dataset.hour !== hour) node.replaceChildren(road ? dog([0]) : icon(phase === 'reply' ? REPLY : LETTER));
+      node.dataset.hour = hour;
+      if (!isNew || behavior !== 'smooth') continue;
+      if (road) { node.replaceChildren(dog([0, 1])); node.classList.add('is-walking'); }
+      walk(node, trip, { pace: road ? 18 : 14, most: 12000 }, () => { if (road) { node.classList.remove('is-walking'); node.replaceChildren(dog([0])); } });
     }
     for (const [key, node] of letters) if (!now.has(key)) { node.remove(); letters.delete(key); }
   }
@@ -263,13 +277,14 @@ export function village(ui) {
       const bot = by.get(id);
       if (!bot) continue;
       let spot;
-      if (place === 'square') spot = { x: squareSpots(plan.width).bots[seat], foot: plan.rows[0].pave + PATH - LOW + 1 };
+      if (place === 'square') spot = { x: squareSpots(plan.width).bots[seat], foot: plan.rows[0].pave + PATH - LOW + 1, row: 0 };
       else {
         const row = plan.rows.find((one) => one.lots?.some((lot) => lot.id === place));
         const { bot: from, sit = 0 } = SPOTS[place];
-        spot = { x: row.at[row.lots.findIndex((lot) => lot.id === place)] + from, foot: row.pave + PATH - LOW - sit, sit };
+        spot = { x: row.at[row.lots.findIndex((lot) => lot.id === place)] + from, foot: row.pave + PATH - LOW - sit, sit, row: plan.rows.indexOf(row) };
       }
-      if (!outside.has(id)) {
+      const isNew = !outside.has(id);
+      if (isNew) {
         const node = button('villager', undefined, () => ui.on.visit(id));
         node.tabIndex = -1;
         node.setAttribute('aria-hidden', 'true');
@@ -280,7 +295,15 @@ export function village(ui) {
       const node = at(outside.get(id), spot.x, spot.foot - BOT_H, BOT_W, BOT_H);
       node.title = bot.name;
       node.classList.toggle('is-dim', !fits(bot));
-      if (changed(`out ${id}`, [bot.look, state.hour, spot.sit])) node.replaceChildren(paint(drawBot(bot.look, state.hour, { pose: spot.sit ? 'sit' : 'stand' }), BOT_W, BOT_H));
+      const rest = () => paint(drawBot(bot.look, state.hour, { pose: spot.sit ? 'sit' : 'stand' }), BOT_W, BOT_H);
+      if (changed(`out ${id}`, [bot.look, state.hour, spot.sit])) node.replaceChildren(rest());
+      // It walks only when somebody sees it leave its window.
+      if (!isNew || !watched || behavior !== 'smooth') continue;
+      const foot = [spot.x + BOT_W / 2, spot.foot];
+      const road = way({ ...plan, homes: new Map([['home', plan.homes.get(id)], ['there', { x: foot[0] - 14, row: spot.row }]]) }, 'home', 'there');
+      node.replaceChildren(paint([0, 1].map((step) => drawBot(bot.look, state.hour, { pose: 'walk', step })), BOT_W, BOT_H, K, 2));
+      node.classList.add('is-walking');
+      walk(node, [...road.map(([x, y]) => [x, y + PATH - LOW - 1]), foot], { pace: 22, most: 9000 }, () => { node.classList.remove('is-walking'); node.replaceChildren(rest()); });
     }
   }
 
@@ -343,10 +366,11 @@ export function village(ui) {
       before = node;
     }
     updateOutside(plan, state, by);
-    if (changed('roads', [width, talks, talks.map(({ from }) => by.get(from).look.colour), [...plan.homes].map(([id, { x, y }]) => [id, x, y])])) updateRoads(plan, talks, by);
+    if (changed('roads', [width, hour, pointed, talks, talks.map(({ from }) => by.get(from).look.colour), [...plan.homes].map(([id, { x, y }]) => [id, x, y])])) updateRoads(plan, talks, by, hour);
     // Moving a node drops its focus.
     if (focused && document.activeElement !== focused && focused.isConnected && !focused.hidden) focused.focus({ preventScroll: true });
     if (seen) ui.main.scrollTop += (plan.homes.get(seen[0]).y - seen[1]) * K;
+    watched = state.asked;
     tops = new Map([...plan.homes].map(([id, { y }]) => [id, y]));
   }
 
@@ -434,6 +458,12 @@ export function village(ui) {
       if (none) none.hidden = [...homes.values()].some(({ window }) => !window.classList.contains('is-dim'));
       lookBelow();
     },
-    leave() { below.hidden = true; },
+    leave() { below.hidden = true; watched = false; },
+    // Lights one way for a moment.
+    show(way) {
+      pointed = way;
+      clearTimeout(unpoint);
+      unpoint = setTimeout(() => { pointed = null; ui.redraw(); }, 5000);
+    },
   };
 }

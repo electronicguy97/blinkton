@@ -117,7 +117,24 @@ export default (test, openPage) => {
     all.messages = Array.from({ length: 900 }, (_, i) => message(i + 10, 'question', chat(`c${i}`), chat('b')));
     all.agents.push(...Array.from({ length: 900 }, (_, i) => agent(`c${i}`, 'folder:3')));
     await createLetters(fakeOrca(all).run, Date.now, kept)();
-    check(saved.chats.length === 200 && saved.questions.length === 200 && saved.chats.some(([one]) => one === 'b'), '저장하는 것에 끝이 없거나 방금 말한 대화를 잊습니다');
+    check(saved.chats.length === 150 && saved.questions.length === 150 && saved.chats.some(([one]) => one === 'b'), '저장하는 것에 끝이 없거나 방금 말한 대화를 잊습니다');
+  });
+
+  test('기억을 한 번 읽지 못하거나 모양이 깨져도 닫힌 대화를 지우지 않고 다음에 다시 읽으며, 작업을 이끄는 대화의 부탁과 답도 잇는다', async () => {
+    const all = { messages: [message(1, 'question', chat('a'), chat('b'))], agents: [] };
+    const memory = { chats: [['a', 'folder:1'], ['b', 'folder:2']], questions: [], leads: [] };
+    let saved = structuredClone(memory);
+    let fails = true;
+    const letters = createLetters(fakeOrca(all).run, Date.now, { get: async () => { if (fails) throw new Error('timeout'); return saved; }, set: async (value) => { saved = structuredClone(value); } });
+    check((await letters()).length === 0 && JSON.stringify(saved) === JSON.stringify(memory), '읽지 못한 기억을 덮어씁니다');
+    fails = false;
+    check((await letters()).length === 1 && saved.chats.length === 2, '다음에 다시 읽지 않습니다');
+    for (const broken of [{ chats: null }, 'x', { chats: [null, ['a', 'folder:1']], leads: {} }]) await createLetters(fakeOrca(all).run, Date.now, { get: async () => broken, set: async () => {} })();
+    const led = { agents: [agent('a', 'folder:1'), agent('b', 'folder:2'), agent('c', 'folder:3')], messages: [
+      message(1, 'question', chat('a'), chat('b')), message(2, 'status', chat('b'), 'run:run_1', { requestId: 'msg_1' }),
+      message(3, 'question', 'run:run_1', chat('c')), message(4, 'status', chat('c'), 'run:run_1', { requestId: 'msg_3' })] };
+    const rows = await createLetters(fakeOrca(led).run)();
+    check(rows.map(({ from, to, kind }) => `${from.at(-1)}${to.at(-1)}${kind}`).join() === '12ask,21answer,13ask,31answer', `이은 것이 ${JSON.stringify(rows)}`);
   });
 
   test('목록에서 한 번 빠진 대화도 시간이 지나면 다시 찾는다', async () => {
@@ -448,6 +465,33 @@ export default (test, openPage) => {
     await page.until('held.length === 1', '이름을 묻지 않습니다');
     await page.evaluate(`remove('folder:1'); remove('folder:2'); slow = false; held[0](); new Promise((done) => setTimeout(done, 300))`);
     check(await names(page) === '대장,망치,새봇,또봇', `지운 뒤의 창문이 ${await names(page)}`);
+    return page;
+  });
+
+  test('답을 기다리는 동안에는 알림이 없어도 5분마다 편지를 보고, 닫힌 사이 지웠다 다시 만든 봇은 새 봇으로 맞는다', async () => {
+    const page = await openPage('tests/statuses.html', { still: true, before: STAND_IN(`window.minutes = []; window.setInterval = (job) => minutes.push(job);`) });
+    const said = await page.evaluate(`(async () => {
+      const { linkedSource } = await import('/panel/sources/linked.mjs');
+      const wait = (ms = 60) => new Promise((done) => setTimeout(done, ms));
+      const real = Date.now; let shift = 0; Date.now = () => real() + shift;
+      const heard = {}; const ran = []; let there = []; let mail = [{ n: 1, id: 'm1', from: 'a', to: 'b', kind: 'ask', at: Date.now() }];
+      const fake = { on: (name, job) => { heard[name] = job; }, host: { call: async (method, { workspaceId }) => { ran.push('agents ' + workspaceId); return { agents: [] }; } },
+        plugin: { request: async (name) => { ran.push(name); return name === 'places' ? { places: there, whole: true } : name === 'letters' ? mail : {}; } } };
+      minutes.length = 0;
+      const minute = async (n) => { ran.length = 0; for (let i = 0; i < n; i += 1) { shift += 60000; minutes.forEach((job) => job()); await wait(30); } return ran.filter((name) => name === 'letters').length; };
+      await linkedSource(fake).start({ agent() {}, roster() {}, place() {}, gone() {}, letters() {}, lost() {}, only: () => ['a'] }, ['a'], []);
+      await wait(400);
+      const first = ran.join();
+      const real2 = window.setTimeout; window.setTimeout = (job, ms) => real2(job, Math.min(ms, 5));
+      const waiting = await minute(10);
+      mail = [...mail, { n: 2, id: 'm2', from: 'b', to: 'a', kind: 'answer', at: Date.now(), of: 'm1' }];
+      await minute(5);
+      const after = await minute(10);
+      there = [{ home: 'a', name: 'A', bot: true, near: true, here: true }];
+      ran.length = 0; heard['workspace.created']({}); await wait();
+      return [first, waiting, after, ran.join()].join('|');
+    })()`);
+    check(said === 'places,letters|2|0|places,traits,agents a', `한 일이 ${said}`);
     return page;
   });
 

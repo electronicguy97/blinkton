@@ -89,7 +89,7 @@ export default (test, openPage) => {
     const send = (list) => page.evaluate(`fake.letters(${list}.map(([n, from, to, kind, ago, of]) => ({ n, id: 'm' + n, from: 'home-' + from, to: 'home-' + to, kind, at: Date.now() - ago, of: 'm' + of })))`);
     check(await page.evaluate(`!document.querySelector('.letter') && [...document.querySelectorAll('.badge')].every((b) => b.hidden)`), '오간 적 없는데 쪽지가 있습니다');
     await send(`[[1, 0, 1, 'ask', 60000], [2, 0, 4, 'ask', 0], [3, 3, 5, 'ask', 60000], [4, 5, 3, 'answer', 0, 3]]`);
-    check(await page.evaluate(`[...document.querySelectorAll('.letter')].map((l) => l.className).join()`) === 'letter is-send,letter is-reply', '줄 위의 쪽지가 틀립니다');
+    check(await page.evaluate(`[...document.querySelectorAll('.letter')].map((l) => l.className).join()`) === 'letter is-send is-dog,letter is-reply is-dog', '줄 위의 쪽지가 틀립니다');
     const label = (id) => page.evaluate(`document.querySelector('[data-bot="${id}"]').getAttribute('aria-label')`);
     check(await label('r1') === '대장, 일하는 중, 별이의 답을 기다리는 중, 까치에게 맡기는 중', `맡긴 봇의 설명이 ${await label('r1')}`);
     check(await label('r4') === '도장이, 쉬는 중, 있는 곳: 광장, 훈장님의 답이 오는 중' && await label('r2') === '별이, 일하는 중, 대장의 일을 맡고 있음', '받은 봇의 설명이 틀립니다');
@@ -119,6 +119,26 @@ export default (test, openPage) => {
     const page = await openPage('demo/index.html?bots=3', { width: 350 });
     await page.evaluate(`fake.letters([{ n: 1, id: 'm1', from: 'home-0', to: 'home-2', kind: 'ask', at: Date.now() }])`);
     check(await page.evaluate(`(() => { const [move] = document.querySelector('.letter').getAnimations(); return move && move.effect.getTiming().iterations === 1; })()`), '쪽지가 움직이지 않거나 되풀이합니다');
+    return page;
+  });
+
+  test('편지는 두 집 사이의 길로 강아지가 한 번 나르고, 셋을 넘으면 길돌만 켜지며, 편지 탭에서 그 길을 찾아갈 수 있다', async () => {
+    const page = await openPage('demo/index.html?bots=12', { width: 219, height: 700 });
+    const send = (list) => page.evaluate(`fake.letters(${JSON.stringify(list)}.map(([n, from, to, kind, ago, of]) => ({ n, id: 'm' + n, from: 'home-' + from, to: 'home-' + to, kind, at: Date.now() - ago, of: 'm' + of })))`);
+    await send([[1, 0, 11, 'ask', 0]]);
+    const dog = () => page.evaluate(`(() => { const d = document.querySelector('.is-dog'); return [d.classList.contains('is-walking'), d.getAnimations().length, d.querySelector('canvas').width]; })()`);
+    check((await dog()).join() === 'true,1,40', `강아지가 ${await dog()}`);
+    await page.evaluate(`document.querySelector('.is-dog').getAnimations()[0].finish(); new Promise((done) => setTimeout(done, 50))`);
+    check((await dog()).join() === 'false,0,20', '다 온 뒤에도 걷습니다');
+    const near = await page.evaluate(`(() => { const [d, w] = ['.is-dog', '[data-bot="r12"]'].map((one) => document.querySelector(one).getBoundingClientRect()); return Math.abs(d.left + d.width / 2 - w.left - w.width / 2) < 40 && d.top > w.top; })()`);
+    check(near, '받는 집 앞에 있지 않습니다');
+    await send([[1, 0, 11, 'ask', 0], [2, 1, 10, 'ask', 0], [3, 2, 9, 'ask', 0], [4, 3, 8, 'ask', 0], [5, 4, 7, 'ask', 60000]]);
+    check(await page.evaluate(`[document.querySelectorAll('.is-dog').length, document.querySelectorAll('.roads canvas').length].join()`) === '3,5', '강아지나 길돌의 수가 틀립니다');
+    await page.press('[data-tab="mail"]');
+    await page.press('.talk .wide');
+    const shown = await page.evaluate(`(() => { const road = document.querySelector('.is-shown'); const b = document.activeElement.getBoundingClientRect(); return [document.querySelectorAll('.is-shown').length, !!road, document.activeElement.dataset.bot, b.top > 0 && b.bottom < innerHeight].join(); })()`);
+    check(shown === '1,true,r5,true', `찾아간 길이 ${shown}`);
+    await page.shot('road-219');
     return page;
   });
 };
