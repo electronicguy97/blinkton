@@ -254,6 +254,7 @@ export default (test, openPage) => {
       orca.host.call = async (...a) => { most = Math.max(most, busy += 1); await new Promise((done) => setTimeout(done, 20)); busy -= 1; return real(...a); };`) });
     await page.evaluate(`for (let i = 0; i < 40; i += 1) { running['folder:' + i] = []; look('folder:' + i, '봇 ' + i); }`);
     await page.until('asked.length >= 40 && !busy', '모두 묻지 않습니다', 5000);
+    await page.town();
     await page.evaluate(`localStorage.setItem('running', JSON.stringify(running))`);
     await page.go('tests/statuses.html');
     await page.until('asked.length > 2', '처음에 묻지 않습니다');
