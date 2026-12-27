@@ -1,5 +1,5 @@
 // Statuses as in orca.mjs, and from the worker the names of all bots and what they send each other.
-import { orcaSource, seen, whileSeen } from './orca.mjs';
+import { agentsOf, orcaSource, seen, whileSeen } from './orca.mjs';
 
 const SOON = 1500; // a message makes a bot start or stop, and is written a moment around that
 const APART = 10000; // at most one look in this time
@@ -18,19 +18,23 @@ export function linkedSource(orca) {
       const settled = new Set(homes.filter((home) => !unnamed.includes(home))); // have their look, which only the owner changes
       const met = new Map(); // home to when it was first seen here
       const looking = new Set(); // for every list of places on its way, the homes removed since it was asked for
+      const deciding = new Set(); // projects that were asked which agent works in them
       let failed = false; // the last look at the letters
       let waits = false; // whether a question had no answer then
       let timer = null;
       let looked = 0;
       let told = 0; // when something last happened that may come with a message
 
-      // Which agent works in a project: claude, codex and so on.
-      const kindIn = (home) => orca.host.call('agents.list', { workspaceId: home }).then(({ agents }) => agents[0]?.agent, () => undefined);
+      // Which agent works in a project: claude, codex and so on. Nothing when it doesn't say.
+      const kindIn = (home) => agentsOf(orca, home).then(([first]) => first?.agent, () => undefined);
       async function places() {
         const gone = new Set();
         looking.add(gone);
-        try { await placesBut(gone); } finally { looking.delete(gone); }
+        let projects = [];
+        try { projects = await placesBut(gone); } finally { Promise.allSettled(projects).then(() => looking.delete(gone)); }
       }
+      // Done when everybody is there but the new projects. Those come as soon as each has said what works in it, and hold
+      // up nobody: out is what they still wait for.
       async function placesBut(gone) {
         const before = new Set(known);
         const { places: list, whole } = await orca.plugin.request('places');
@@ -41,16 +45,23 @@ export function linkedSource(orca) {
         const fresh = all.filter(({ home }) => !settled.has(home));
         const bots = fresh.filter(({ bot }) => bot).map(({ home }) => home);
         const traits = bots.length ? await orca.plugin.request('traits', { homes: bots }).catch(() => ({})) : {};
-        const kinds = new Map();
-        for (const { home, bot } of fresh) if (!bot) kinds.set(home, await kindIn(home));
-        for (const { home, name, bot, near } of all.filter((place) => !gone.has(place.home))) {
+        const put = ({ home, name, bot, near }, kind) => {
+          if (gone.has(home)) return;
           const found = !known.has(home);
           known.add(home);
           if (!met.has(home)) met.set(home, Date.now());
           if (!bot || traits[home]?.guide || Date.now() - met.get(home) >= LATE) settled.add(home);
-          report.place({ home, name, bot, near, traits: traits[home], kind: kinds.get(home) });
+          report.place({ home, name, bot, near, traits: traits[home], kind });
           if (found) statuses.ask(home);
-        }
+        };
+        const projects = fresh.filter(({ bot }) => !bot);
+        for (const place of all) if (!projects.includes(place)) put(place);
+        return projects.filter(({ home }) => !deciding.has(home)).map(async (place) => {
+          deciding.add(place.home);
+          const kind = await kindIn(place.home);
+          deciding.delete(place.home);
+          put(place, kind);
+        });
       }
       async function look() {
         await seen();

@@ -17,7 +17,7 @@ export const seen = () => new Promise((resolve) => {
 });
 
 // The agents of a home, or an error. What comes after that is not heard any more.
-function agentsOf(orca, home) {
+export function agentsOf(orca, home) {
   let late;
   return Promise.race([
     orca.host.call('agents.list', { workspaceId: home }),

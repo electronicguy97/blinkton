@@ -123,6 +123,7 @@ export default (test, openPage) => {
     await page.evaluate(`for (const state of ['work', 'done']) fake.agent({ home: 'home-5', key: 'late', state, since: Date.now(), at: Date.now() }); fake.agent({ home: 'home-5', key: 'other', pane: 'other', state: 'work', since: 1, at: 1 })`);
     await page.press('[data-note="r6"] .line');
     check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-5 null', '어느 대화인지 모르는 쪽지가 다른 대화를 엽니다');
+    await page.until(`!document.querySelector('[data-note="r6"]')`, '읽은 쪽지가 남아 있습니다');
     await page.shot('notes-350');
     await page.evaluate(`document.querySelector('[data-note="r4"] .keep').focus()`);
     await page.press('[data-note="r4"] .keep');
