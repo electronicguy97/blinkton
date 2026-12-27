@@ -54,7 +54,9 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
   let written = '';
   let read = null;
   const recall = async () => {
-    const { chats = [], questions = [], leads = [] } = await kept.get().catch(() => null) ?? {};
+    let known;
+    try { known = await kept.get(); } catch { /* then nothing is known */ }
+    const { chats = [], questions = [], leads = [] } = known ?? {};
     for (const [chat, home] of chats) homes.set(chat, home);
     for (const [id, from, to] of questions) asked.set(id, { from, to });
     for (const [run, chat] of leads) runs.set(run, chat);
@@ -84,8 +86,12 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
       for (const { orcaSessionId, worktreeId } of parse(await run(COMMANDS.agents)).agents) if (orcaSessionId && worktreeId) homes.set(orcaSessionId.toLowerCase(), worktreeId);
       for (const chat of rows.flatMap(({ from, to }) => [from, to])) if (homes.has(chat)) strangers.delete(chat); else strangers.set(chat, now());
     }
-    // A chat that is written about counts as young.
-    for (const chat of new Set(rows.flatMap(({ from, to }) => [from, to]))) if (homes.has(chat)) { const home = homes.get(chat); homes.delete(chat); homes.set(chat, home); }
+    // The chats that wrote last are the youngest.
+    for (const chat of rows.flatMap(({ from, to }) => [from, to])) if (homes.has(chat)) {
+      const home = homes.get(chat);
+      homes.delete(chat);
+      homes.set(chat, home);
+    }
     await keep();
     return rows.filter(({ from, to }) => homes.has(from) && homes.has(to))
       .map(({ n, id, from, to, kind, at, of }) => ({ n, id, from: homes.get(from), to: homes.get(to), kind, at, ...(kind === 'answer' && { of }) }));

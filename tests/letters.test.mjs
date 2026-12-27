@@ -108,7 +108,7 @@ export default (test, openPage) => {
 
   test('기다리는 줄에도 일을 맡은 쪽이 보이고, 다섯 글자 이름이 잘리지 않는다', async () => {
     const page = await openPage('demo/index.html?bots=2', { still: true });
-    const rope = (from, to) => page.evaluate(`fake.letters([{ n: 1, id: 'm1', from: 'home-${from}', to: 'home-${to}', kind: 'ask', at: Date.now() - 60000 }]), (() => { const c = document.querySelector('.ropes'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let sum = 0; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) { sum += (i >> 2) % c.width; n += 1; } return sum / n; })()`);
+    const rope = (from, to) => page.evaluate(`fake.letters([{ n: 1, id: 'm1', from: 'home-${from}', to: 'home-${to}', kind: 'ask', at: Date.now() - 60000 }]), Promise.resolve().then(() => { const c = document.querySelector('.ropes'); const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let sum = 0; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) { sum += (i >> 2) % c.width; n += 1; } return sum / n; })`);
     check(await rope(0, 1) !== await rope(1, 0), '누가 맡겼는지 줄에서 알 수 없습니다');
     await page.evaluate(`fake.place({ home: 'home-0', name: '우체통지기' })`);
     check(await page.evaluate(`(() => { const p = document.querySelector('[data-bot="r1"] .plate'); return p.scrollWidth <= p.clientWidth && p.parentNode.title.startsWith('우체통지기'); })()`), '다섯 글자 이름이 잘립니다');
