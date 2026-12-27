@@ -288,7 +288,9 @@ export default (test, openPage) => {
       const real = orca.host.call; orca.host.call = async (...a) => { const answer = await real(...a); return 'odd' in window ? odd : answer; };`) });
     await page.evaluate(`tell('folder:1', 's1', 'working'); running['folder:1'] = []`);
     for (const odd of ['null', '{}', '{ agents: null }', '{ agents: "x" }', '{ agents: { length: 1 } }', '{ agents: [null] }']) {
-      await page.evaluate(`odd = ${odd}; asked.length = 0; minutes.forEach((job) => job()); new Promise((done) => setTimeout(done, 60))`);
+      await page.evaluate(`odd = ${odd}; asked.length = 0; minutes.forEach((job) => job())`);
+      await page.until('asked.length === 1', `${odd} 뒤에 다시 묻지 않습니다`);
+      await page.evaluate(`new Promise((done) => setTimeout(done, 60))`);
       check(await page.evaluate('asked.length') === 1 && await seen(page) === '새 봇:work', `${odd} 뒤에 ${await seen(page)}, 물은 수 ${await page.evaluate('asked.length')}`);
     }
     check(await page.evaluate('wrong') === 0, `처리하지 않은 오류가 ${await page.evaluate('wrong')}번 생깁니다`);

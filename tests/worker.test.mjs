@@ -478,6 +478,34 @@ export default (test, openPage) => {
     return page;
   });
 
+  const PROJECTS = `window.places = [...[1, 2, 3].map((i) => ({ home: 'wt:' + i, name: '작업 ' + i, bot: false, here: true })), { home: 'folder:1', name: '대장', bot: true, here: true }, { home: 'wt:4', name: '작업 4', bot: false, here: true }];`;
+  test('대답하지 않는 프로젝트가 여럿이어도 봇의 창문은 바로 나오고, 그 프로젝트의 창문도 한 번만 기다린 뒤 나온다', async () => {
+    const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`${PROJECTS}
+      const late = window.setTimeout; window.setTimeout = (job, ms) => late(job, ms === 5000 ? 600 : ms);
+      orca.host.call = (method, { workspaceId: home }) => { return /^wt:[123]$/.test(home) ? new Promise(() => {}) : Promise.resolve({ agents: [{ sessionId: home, agent: 'codex', state: 'working', stateStartedAt: 1 }] }); };
+      window.first = {}; new MutationObserver(() => { for (const one of document.querySelectorAll('.plate')) first[one.textContent] ??= performance.now(); }).observe(document, { childList: true, subtree: true, characterData: true });`) });
+    await page.until(`document.querySelectorAll('.home').length === 5`, '모두 나오지 않습니다', 6000);
+    const first = await page.evaluate('first');
+    const mute = ['작업 1', '작업 2', '작업 3'].map((name) => first[name]);
+    check(Math.max(first['대장'], first['작업 4']) < Math.min(...mute) - 100, `대답하는 집이 대답 없는 집을 기다립니다: ${JSON.stringify(first)}`);
+    check(Math.max(...mute) - Math.min(...mute) < 400, `대답 없는 집을 차례로 기다립니다: ${JSON.stringify(first)}`);
+    await page.until(`document.querySelectorAll('.home.is-work').length === 2`, '나머지 집의 상태를 묻지 않습니다', 6000);
+    return page;
+  });
+
+  test('프로젝트의 대답이 깨졌어도 창문이 모두 나오고, 다음 분에 고쳐진 대답을 듣는다', async () => {
+    for (const odd of ['{}', '{ agents: null }', 'null', '{ agents: [null] }']) {
+      const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`${PROJECTS} window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; }; window.odd = true;
+        orca.host.call = async (method, { workspaceId: home }) => (odd && home.startsWith('wt:') ? ${odd} : { agents: [{ sessionId: home, agent: 'codex', state: 'working', stateStartedAt: 1 }] });`) });
+      await page.until(`document.querySelectorAll('.home').length === 5`, `${odd}이면 창문이 나오지 않습니다`);
+      await page.until(`document.querySelectorAll('.home.is-work').length === 1`, '봇의 상태를 묻지 않습니다');
+      await page.evaluate(`odd = false; minutes.forEach((job) => job())`);
+      await page.until(`document.querySelectorAll('.home.is-work').length === 5`, '다음 분에 다시 묻지 않습니다');
+      check(page.problems.length === 0, page.problems.join());
+      await page.close();
+    }
+  });
+
   test('맡긴 일이 건너가고 답이 돌아오며, 함께 끝낸 쪽지를 치우면 이어진 채 남는다', async () => {
     const page = await openPage('panel/index.html', { width: 350, still: true, before: STAND_IN() });
     await page.until(`JSON.parse(localStorage.getItem('village')).heard === 0`, '오간 쪽지를 묻지 않습니다', 5000);
