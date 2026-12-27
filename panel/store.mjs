@@ -139,20 +139,21 @@ const isHead = async (storage, head, tries) => JSON.stringify(await getHead(stor
 
 const UNREADABLE = new Error('unreadable village');
 
+// at: what stood in the place of the head, whether it could be used or not.
 async function load(storage, tries = 4) {
   const head = await getHead(storage, HEAD);
   const previous = await getHead(storage, BACK);
   const backup = valid(previous) ? previous : null;
   const primary = valid(head) ? head : null;
   const current = await read(storage, primary);
-  if (current) return { ...current, backup };
+  if (current) return { ...current, backup, at: head };
   // Its pages may be gone because another panel saved meanwhile.
   if (primary && tries > 1 && !await isHead(storage, head)) return load(storage, tries - 1);
   const restored = await read(storage, backup);
-  if (restored) return { ...restored, backup, failed: primary?.revision, torn: true };
+  if (restored) return { ...restored, backup, at: head, failed: primary?.revision, torn: true };
   // Without a head nothing was ever finished here, and the village of before is still whole.
-  if (head != null) throw Object.assign(UNREADABLE, { revision: Math.max(primary?.revision ?? 0, backup?.revision ?? 0) });
-  return {};
+  if (head != null) throw Object.assign(UNREADABLE, { revision: Math.max(primary?.revision ?? 0, backup?.revision ?? 0), at: head });
+  return { at: head };
 }
 
 const RACED = new Error('another panel saved meanwhile');
@@ -187,7 +188,7 @@ async function write(storage, last, parts, retired, jump, before) {
   for (const name of [...changed.map(([page]) => page), ...(last.backup ? keys(last.backup) : [])]) if (!retired.has(name)) retired.set(name, null);
   for (const [name, text] of changed) await put(name, text);
   // The other one may take away pages this head shares, so this is asked again at the last moment.
-  const alone = async (tries) => { if (!last.torn && !await isHead(storage, last.head, tries)) throw RACED; };
+  const alone = async (tries) => { if (!await isHead(storage, last.at, tries)) throw RACED; };
   await alone();
   // On the first save the verified pages themselves are the only fallback.
   const backup = last.head ?? head;
@@ -202,7 +203,7 @@ async function write(storage, last, parts, retired, jump, before) {
       await wait(2000 + Math.random() * 2000);
     }
   }
-  return { head, backup, pages, parts };
+  return { head, at: head, backup, pages, parts };
 }
 
 // jump: a panel can be open in two places. Revisions that jump by chance keep one from writing into the pages of the other.
@@ -229,7 +230,8 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   }
 
   // A panel that was closed left pages behind.
-  for (const name of await storage.keys().catch(() => [])) if (/^v2\.(town|notes|log)\.\d+\.\d+$/.test(name)) retired.set(name, performance.now() + (STRAY - 1) * spare);
+  const known = [last.head, last.backup].filter(Boolean).flatMap(keys);
+  for (const name of await storage.keys().catch(() => [])) if (!known.includes(name) && /^v2\.(town|notes|log)\.\d+\.\d+$/.test(name)) retired.set(name, performance.now() + (STRAY - 1) * spare);
 
   const mine = new Set([last.head?.check]); // heads this panel wrote or began with
   let next = 0;
@@ -237,10 +239,16 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   let writing;
   const same = (a, b) => PARTS.every((part) => a[part] === b?.[part]);
   // When neither village can be read any more, the one in this panel is written anew and whole.
-  const reload = (job) => load(storage).catch((error) => {
-    if (error !== UNREADABLE || !job.log) throw error;
-    return { failed: error.revision, torn: true };
-  });
+  // Not at the first look: it may have been a bad moment, and another panel may have saved more than this one knows.
+  async function reload(job) {
+    for (let tries = 3; ; tries -= 1) {
+      try { return await load(storage); } catch (error) {
+        if (error !== UNREADABLE || !job.log) throw error;
+        if (tries === 1) return { at: error.at, failed: error.revision, torn: true };
+        await wait(1000);
+      }
+    }
+  }
   async function keep(job) {
     // As it is now, and not when it was asked for: another village may have been taken over since.
     let mark;

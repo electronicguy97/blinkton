@@ -247,7 +247,7 @@ export function createVillage(data = emptyVillage()) {
         notes.sort((a, b) => a.at - b.at);
         while (notes.length > SILL) crowd(at(home));
       }
-      happen(data, { type: 'work.known', bot: at(home).id, outcome, at: [told, reported, since].filter(Boolean) });
+      happen(data, { type: 'work.known', bot: at(home).id, outcome, at: [told, since, reported].filter(Boolean) });
       return;
     }
     if (again && (done ? isPut(mark) || notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too

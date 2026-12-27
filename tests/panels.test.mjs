@@ -501,4 +501,58 @@ export default (test) => {
     assert.deepEqual(Object.values(a.village.data.days).map(({ works }) => works?.r1).filter(Boolean).map(({ failed = 0, unknown = 0 }) => [failed, unknown]), [[1, 0]]);
     assert.deepEqual((await read(storage)).residents.length, 2);
   });
+
+  test('잠깐 읽지 못한 것을 깨진 것으로 보고 다른 패널이 저장한 것을 덮지 않는다', async () => {
+    const [storage, a] = await two();
+    let blind = 0;
+    const b = await panel({ ...storage, get: async (key) => (key.startsWith('v2.town.') && blind-- > 0 ? null : storage.get(key)) });
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    a.village.call('r1', '하나');
+    await a.save();
+    b.village.plant(1, 'yellow', T);
+    blind = 2; // both villages, once
+    await b.save();
+    const { beds, residents: [x] } = await read(storage); // the first panel is closed by now
+    assert.deepEqual([beds[1]?.colour, x.nick, x.notes.length], ['yellow', '하나', 1]);
+  });
+
+  test('두 패널이 함께 되살려도 늦은 쪽이 먼저 되살린 마을을 덮지 않는다', async () => {
+    const [storage, a] = await two();
+    const [slow, gate] = gated(storage);
+    const late = await panel(slow);
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    const b = await panel(storage); // knows of what failed, but did not hear it
+    a.village.call('r1', '하나');
+    await a.save();
+    for (const key of Object.keys(storage.values)) if (key.startsWith('v2.town.')) delete storage.values[key];
+    const here = gate.on('set', 'v2.previous');
+    const saving = late.save(true);
+    await here;
+    await b.save(true);
+    gate.go();
+    await saving;
+    await b.save(true);
+    assert.equal((await read(storage)).residents[0].notes.length, 1);
+  });
+
+  test('방금 연 패널도 쓰지 않게 된 쪽을 큰 마을에서는 바로 지운다', async () => {
+    const storage = memory();
+    storage.keys = async () => Object.keys(storage.values);
+    const first = await openStore({ ...storage, paced: true, room: async () => {} });
+    const village = createVillage(first.data);
+    for (let i = 0; i < 40; i += 1) village.place({ home: `h${i}`, name: `h${i}`, bot: true, near: true });
+    for (let i = 0; i < 40; i += 1) for (let n = 0; n < 20; n += 1) for (let k = 0; k < 11; k += 1) village.agent({ ...work(`h${i}`, n, 'done', `${i} ${n} ${k}`.padEnd(80, 'a')), pane: `${i}`.padEnd(110, 'p') });
+    await first.save(village.data);
+    village.agent(work('h0', 20));
+    await first.save(village.data); // the two villages share few pages now
+    const count = () => Object.keys(storage.values).filter((key) => /\d$/.test(key)).length;
+    const one = Object.values(storage.values['v2.head'].pages).flat().length;
+    assert.ok(one >= 40, `쪽이 ${one}`);
+    const store = await openStore({ ...storage, paced: true, room: async () => {} }, undefined, () => 0);
+    const again = createVillage(store.data);
+    for (const n of [21, 22, 23]) { again.agent(work('h0', n)); await store.save(again.data); }
+    assert.ok(count() <= 2 * one + 2, `한 판이 ${one}쪽인데 ${count()}쪽이 남았습니다`);
+  });
 };
