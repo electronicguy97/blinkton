@@ -46,7 +46,7 @@ small { display: block; color: var(--ink-soft); font-size: 14px; }
 .letter { z-index: 5; pointer-events: none; } .is-walking { z-index: 6; overflow: hidden; } .is-walking canvas { --n: 2; animation: film .36s steps(2) infinite; }
 .home.is-end { outline: 3px solid var(--lamp); outline-offset: 1px; z-index: 3; } .roads .is-shown { filter: brightness(1.5) drop-shadow(0 0 2px var(--lamp)) drop-shadow(0 0 2px var(--lamp)); animation: shown .5s steps(2) 6; } @keyframes shown { 50% { opacity: .2; } }
 .thing, .guest { z-index: 4; padding: 0; border: 0; background: none; } .guest { z-index: 5; } .thing:hover, .guest:hover { filter: brightness(1.2); } .thing.is-lit { box-shadow: 0 0 26px 14px #ffe07a59; border-radius: 50%; background: #ffe07a40; }
-.hello { padding: 14px 16px; text-align: center; }
+.hello, .how { padding: 14px 16px; text-align: center; }
 .notice { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; padding: 8px; background: var(--shade-dark); border-bottom: 2px solid var(--edge); font-size: 15px; }
 .below { position: absolute; bottom: 8px; left: 50%; z-index: 5; white-space: nowrap; transform: translateX(-50%); }
 

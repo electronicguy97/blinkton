@@ -476,7 +476,7 @@ export function createVillage(data = emptyVillage()) {
       happen(data, { type: 'dog.took', n, at: time });
       const today = data.taken && dayOf(data.taken.at) === dayOf(time) ? data.taken.notes : [];
       data.taken = { at: time, notes: [...today, ...list] };
-      if (data.greet === true) data.greet = { n, places: finished(before, data.cleared) };
+      if (data.greet === true) data.greet = { n, places: finished(before, data.cleared), day: dayOf(time) };
     },
     // Puts notes back on their sills. They were counted already, so they make nothing grow again, and the dog leaves them.
     giveBack(list) {
@@ -525,7 +525,8 @@ export function createVillage(data = emptyVillage()) {
       }
       return { today: dayOf(data.taken.at) === dayOf(time), all: data.taken.notes.reduce((sum, [, notes]) => sum + notes.length, 0), bots: [...count].map(([id, n]) => ({ id, name: shown(about.get(id)), look: about.get(id).look, n })) };
     },
-    greeting: () => (data.greet?.n ? data.greet : null),
+    // How many places come is only said on that day: later some of them are there.
+    greeting: () => (data.greet?.n ? { n: data.greet.n, places: data.greet.day === data.day ? data.greet.places : 0 } : null),
     greeted() { delete data.greet; },
     // The notes that are read when a chat is opened. pane: as for the press, undefined when a window was pressed.
     readBy(id, pane) {

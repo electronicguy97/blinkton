@@ -560,7 +560,7 @@ export function village(ui) {
       if (wanted !== null) blocks.push(['search', null, search], ...(first ? [['urgent', [first.id, first.name, first.since && minutes(first.since)], () => { const row = tools(0, false, first); row.classList.add('is-second'); return row; }]] : []));
       else if (many || first) blocks.push(['tools', [filter, working, many, state.asked, first && [first.id, first.name, first.since && minutes(first.since)]], () => tools(working, many, first)]);
       update(state, here);
-      return [...blocks, ['land', null, () => land], ...(here.length ? [] : [['hello', null, () => el('p', 'hello', t.hello)]])];
+      return [...blocks, ['land', null, () => land], ...(here.length ? [] : [['hello', null, () => el('p', 'hello', t.hello)]]), ...(state.cleared || state.plots.some(Boolean) ? [] : [['how', null, () => el('p', 'how', t.howTo)]])];
     },
     after({ hour, greet }) {
       if (greet && !greeted) { greeted = true; queueMicrotask(() => ui.openCard(greeting, greet)); }

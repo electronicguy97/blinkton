@@ -75,7 +75,7 @@ export function createView(root, on) {
     back() {
       const { from } = open.pop();
       see(top());
-      (from.isConnected ? from : main).focus({ preventScroll: true });
+      again(from).focus({ preventScroll: true });
     },
     openCard(create, ...about) {
       const page = make(create, about, el('section'));
@@ -91,7 +91,7 @@ export function createView(root, on) {
       const { from } = card;
       over.replaceChildren();
       card = null;
-      (from.isConnected && from !== document.body ? from : main).focus({ preventScroll: true });
+      again(from).focus({ preventScroll: true });
     },
     // What was said a moment ago is not true any more.
     hush() { toast.hidden = true; },
@@ -103,6 +103,13 @@ export function createView(root, on) {
     },
     bot(id) { ui.go('setup'); ui.open(botPage, id); },
   };
+
+  // Where somebody came from. It may have been drawn anew meanwhile.
+  function again(from) {
+    if (from.isConnected) return from === document.body ? main : from;
+    const mark = (node) => JSON.stringify([node.className, { ...node.dataset }, node.dataset.tab ? '' : node.textContent]);
+    return [...main.querySelectorAll('button')].find((node) => mark(node) === mark(from)) ?? main;
+  }
 
   // The number on Notes is the only one: who waits for the owner, and whose notes were not put away.
   const tabs = new Map(Object.keys(TABS).map((id) => {

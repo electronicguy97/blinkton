@@ -268,4 +268,37 @@ export default (test, openPage) => {
     await page.shot(`found-bed-${language}`);
     return page;
   });
+
+  test('처음 온 사람에게 무엇을 할 수 있는지 한 줄로 알리고, 해 보면 사라진다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, still: true });
+    check((await page.text('.how')).includes('쪽지를 치우면 마을이 자랍니다'), '무엇을 할 수 있는지 알리지 않습니다');
+    await page.noSideScroll('마을');
+    await page.evaluate(`document.querySelector('.how').scrollIntoView()`);
+    await page.shot('found-how');
+    await page.press('[data-spot="bed"]');
+    await page.press('.card .plant, .card .keep');
+    await page.until(`!document.querySelector('.how')`, '심은 뒤에도 남습니다');
+    return page;
+  });
+
+  test('다음에 지을 곳을 고르고 Esc로 나오면 들어온 단추로 돌아간다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, still: true, before: seed({ cleared: 24 }) });
+    await page.press('[data-spot="board"]');
+    await page.press('.next button');
+    await page.press('.two button:last-child, .two + button');
+    await page.evaluate(`[...document.querySelectorAll('.page button')].find((one) => one.textContent.includes('짓기'))?.click()`);
+    await page.key('Escape', 27);
+    check((await page.evaluate('document.activeElement.textContent')).startsWith('다음에 무엇을'), `초점이 ${await page.evaluate('document.activeElement.className + document.activeElement.tagName')}`);
+    return page;
+  });
+
+  test('첫날 카드를 며칠 뒤에 보면 이미 열린 곳을 새로 생긴다고 하지 않는다', () => {
+    const notes = Array.from({ length: 12 }, (_, i) => ({ outcome: 'done', at: T - 9 * DAY + i * 2 * HOUR }));
+    const village = createVillage({ ...emptyVillage(), next: 2, residents: [{ id: 'r1', home: 'A', name: 'A', bot: true, look: {}, notes }] });
+    village.tick(T);
+    village.collect(T);
+    check(village.greeting().n === 12 && village.greeting().places > 0, '첫날에 알리지 않습니다');
+    village.tick(T + 3 * DAY);
+    check(village.greeting().n === 12 && village.greeting().places === 0, '며칠 뒤에도 새로 생길 곳을 셉니다');
+  });
 };
