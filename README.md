@@ -1,12 +1,12 @@
-# Blinkton, a pixel-art alley for your Orca bots
+# Blinkton, a pixel-art village for your Orca bots
 
 **English** | [한국어](README.ko.md)
 
-Every bot in your [Orca](https://www.onorca.dev) gets a window in the side panel. The light is on while it works, it knocks on the glass when it waits for you, and it leaves a note when it is done. Put the notes away and a town grows.
+Every bot in your [Orca](https://www.onorca.dev) gets a window in the side panel. The light is on while it works, it knocks on the glass when it waits for you, and it leaves a note when it is done. When it rests, it goes out and sits in the village. Notes that are cleared make the village grow, flowers bloom and animals drop by.
 
-| Alley | Notes | Mail | Town |
+| Village | Notes | Mail | Guest album |
 |---|---|---|---|
-| ![Bots in houses, team by team](images/alley.en.png) | ![Who waits, and what is done](images/notes.en.png) | ![Requests on their way](images/mail.en.png) | ![What grew from the notes](images/town.en.png) |
+| ![Bots at work, and others resting outside](images/village.en.png) | ![Who waits, and what is done](images/notes.en.png) | ![Requests on their way](images/mail.en.png) | ![Animals that dropped by](images/album.en.png) |
 
 ## Install
 
@@ -26,13 +26,24 @@ Orca stops the first time and lists the access Blinkton asks for. Read it, then 
 
 There is nothing to set up. Your bots move in on their own.
 
-## The five tabs
+Coming from 0.1? Bots, looks, teams, notes and everything that was built come along. The alley and the town are one village now.
 
-- **Alley**: who works, waits and rests. Bots that ask each other a lot end up in one house; press the sign on its roof to see why, or to change it. A cup on the sill means the light has been on for 30 minutes or more. With more than six bots there is a search.
+## The four tabs
+
+- **Village**: one road with houses, and with the places your notes built between them. Bots that ask each other a lot end up in one house; press the sign on its roof to see why, or to change it. Who waits longest for you stands on top. A cup on the sill means the light has been on for 30 minutes or more. With more than six bots there is a search.
 - **Notes**: who has waited for you the longest, and what is done. **Next** takes you from door to door.
-- **Mail**: which request or answer is on its way, and who asks whom most.
-- **Town**: what your notes built, what comes next, and a small daily paper made of numbers.
+- **Mail**: which request or answer is on its way, who asks whom most, and the way of a letter through the village.
 - **Setup**: language, looks, nicknames, teams and the sky.
+
+## Things to do in the village
+
+- **Clear notes.** Opening a chat from Blinkton clears its notes. After two days the mail dog takes the note of a finished job along by itself; failed and stopped ones stay until you look. Either way the village grows by the same amount, one new place a day at most. From the second place on you choose which of two comes next.
+- **Look at the notice board** on the square when a bird sits on it: something is new. The daily paper made of numbers is there too.
+- **Plant flowers.** A flower blooms when the date has changed twice, and never wilts. Pick it and put it on a sill or at a place.
+- **Meet twelve animals.** Who comes depends on flowers, places, the sky and whether everybody is resting, never on how much was done. None leaves before you have seen it, and each leaves something behind for you to put out.
+- **Choose who rests where.** Bots that finished work together sit side by side when there is room.
+
+There are no points, no streaks and no ranking, nothing is lost on days you don't come, and all of it works without a single bot.
 
 ## What it reads
 
@@ -40,7 +51,7 @@ There is nothing to set up. Your bots move in on their own.
 |---|---|
 | Names of your bots and workspaces, and whether an agent works, waits or is done | Shown as they are. Names are never translated or changed. Orca's list of agents also holds chat titles and tasks. They arrive with it and are not used. |
 | `SOUL.md` in a bot's own folder, or else its `CLAUDE.md` or `AGENTS.md` | Once, when the bot is new, to choose a look. It searches for words about a job and a mood, then drops the text. It reads at most the first 32 KB, and only in `.orca/bots` of your own user folder on this computer. A bot folder that is a link to another place is not read. If there is no file yet, it looks again for five minutes while the panel is open. |
-| The last 200 messages between your bots | The `orca` command prints them whole, with titles and texts. Blinkton keeps sender, receiver, kind and time, and drops the rest at once. |
+| The last 200 messages between your bots | The `orca` command prints them whole, with titles and texts. Blinkton keeps sender, receiver, kind and time, and drops the rest at once. It reads them when a bot does something, and every five minutes while an answer is awaited and you see the panel. |
 
 An agent in a project gets a window when it first works. Its look comes from the workspace name and the kind of agent, and no file of the project is opened. If your Orca has no bots at all, agents that are already done get a window too.
 
@@ -48,7 +59,7 @@ A look stays as it is when `SOUL.md` changes. **Remake from SOUL**, on the bot's
 
 ## What it saves
 
-One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended and how), who asked whom how often and when they last did, daily counts for the last 14 days, and your choice of language and sky. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
+One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot), who asked whom how often and when they last did, daily counts for the last 14 days, flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last change is kept beside it, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
 
 Nothing leaves your computer. There is no network request, no account, no tracking and no model call.
 
@@ -64,7 +75,7 @@ What Blinkton does with it:
 
 It also asks for four permissions: agent status, reading workspaces, changing workspaces (used only to bring a workspace to the front: for an agent that is not a bot, or when a bot's chat is not known or doesn't open) and its own storage.
 
-All of it is in [`worker/`](worker), about 170 lines.
+All of it is in [`worker/`](worker), about 220 lines.
 
 ## Known limits
 
@@ -81,7 +92,7 @@ All of it is in [`worker/`](worker), about 170 lines.
 orca plugin uninstall electronicguy97.blinkton
 ```
 
-This deletes your town too: looks, nicknames, teams, notes and everything that was built. To keep a copy, first copy the folder `plugins-data/electronicguy97.blinkton` out of Orca's folder:
+This deletes your village too: looks, nicknames, teams, notes and everything that was built. To keep a copy, first copy the folder `plugins-data/electronicguy97.blinkton` out of Orca's folder:
 
 - Windows: `%APPDATA%\orca`
 - macOS: `~/Library/Application Support/orca`
@@ -95,7 +106,9 @@ node tests/run.mjs      # all tests, on Windows with Chrome or Edge and Node.js 
 ```
 
 - `worker/`: the part with Full access
-- `panel/village.mjs`: the rules: who lives here, what they do, which notes there are
+- `panel/village.mjs`: who lives here, what they do, which notes there are
+- `panel/rules.mjs`: what makes the village grow; `garden.mjs`, `guests.mjs` and `outings.mjs` beside it: flowers, animals and who sits where
+- `panel/store.mjs`: how it is saved
 - `panel/pages/`: the tabs
 - `panel/words.mjs`: every text on the screen, in both languages
 - `panel/art/`: the pictures, drawn by code
