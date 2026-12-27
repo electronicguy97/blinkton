@@ -22,7 +22,7 @@ orca plugin install electronicguy97/blinkton
 
 1. 패널을 엽니다. 오른쪽 막대에서 Blinkton 아이콘을 누르거나 `orca plugin open electronicguy97.blinkton`을 실행합니다.
 2. 맨 위에서 한국어나 영어를 고릅니다. 나중에 **꾸미기**에서 바꿀 수 있습니다.
-3. 창문을 눌러 봅니다. Orca에서 그 봇의 대화가 열립니다.
+3. 창문을 눌러 봅니다. Orca에서 그 봇의 대화가 열립니다. 어느 대화인지 알 수 없으면 그 봇의 작업 공간이 열립니다.
 
 따로 설정할 것은 없습니다. 봇들이 알아서 이사 옵니다.
 
