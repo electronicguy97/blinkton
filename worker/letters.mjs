@@ -13,16 +13,16 @@ const parse = (text) => JSON.parse(text, function keep(key, value) {
   return undefined;
 }).result;
 
-// The one thing needed from a payload: which question an answer belongs to.
+// The one thing needed from a payload: which question an answer belongs to. Only what looks like an id gets through.
 function requestOf(payload) {
   try {
     const { requestId } = typeof payload === 'string' ? JSON.parse(payload) : payload;
-    return typeof requestId === 'string' ? requestId : null;
+    return typeof requestId === 'string' && /^[\w-]{1,64}$/.test(requestId) ? requestId : null;
   } catch { return null; }
 }
 
 const AGAIN = 10 * 60000;
-const KIND = { question: 'ask', handoff: 'hand' };
+const KIND = new Map([['question', 'ask'], ['handoff', 'hand']]);
 const chatOf = (handle) => (/^orca_session_id:(.+)$/i.exec(handle ?? '')?.[1] ?? '').toLowerCase();
 const runOf = (handle) => /^run:(.+)$/i.exec(handle ?? '')?.[1] ?? null;
 
@@ -50,7 +50,7 @@ export function createLetters(run, now = Date.now) {
   return async function letters() {
     const all = parse(await run(COMMANDS.messages)).messages
       .map(({ sequence: n, id, type, from_handle: from, to_handle: to, created_at: at, payload: of }) => (
-        { n, id, from, to, kind: KIND[type] ?? (type === 'status' && of ? 'answer' : null), at: Date.parse(at), of }))
+        { n, id, from, to, kind: KIND.get(type) ?? (type === 'status' && of ? 'answer' : null), at: Date.parse(at), of }))
       .sort((a, b) => a.n - b.n);
     told(all);
     const rows = all.map((row) => {

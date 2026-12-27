@@ -6,6 +6,7 @@
 const STATE = { working: 'work', blocked: 'wait', waiting: 'wait', done: 'done' };
 const OUTCOME = { success: 'done', failure: 'failed', cancellation: 'stopped', interruption: 'stopped', superseded: 'superseded' };
 const LATER = ['rate_limited', 'unavailable', 'timeout']; // no answer yet. After any other error the workspace is gone or closed.
+const PATIENCE = 5000; // a home that says nothing for so long gave no answer, and the others get their turn
 const EVERY = 60000;
 const UNSEEN = 60 * 60000; // looks while nobody sees the panel, so Orca drops nothing that was not counted
 
@@ -14,6 +15,19 @@ export const seen = () => new Promise((resolve) => {
   const late = setTimeout(resolve, UNSEEN);
   requestAnimationFrame(() => { clearTimeout(late); resolve(); });
 });
+
+// The agents of a home, or an error. What comes after that is not heard any more.
+function agentsOf(orca, home) {
+  let late;
+  return Promise.race([
+    orca.host.call('agents.list', { workspaceId: home }),
+    new Promise((_, reject) => { late = setTimeout(() => reject(Object.assign(new Error('no answer'), { code: 'timeout' })), PATIENCE); }),
+  ]).finally(() => clearTimeout(late)).then((answer) => {
+    const agents = answer?.agents;
+    if (!Array.isArray(agents) || !agents.every((agent) => agent && typeof agent === 'object')) throw Object.assign(new Error('no list'), { code: 'unavailable' });
+    return agents;
+  });
+}
 
 // Does something every minute, as long as somebody can see it.
 export function whileSeen(job) {
@@ -41,15 +55,19 @@ export function orcaSource(orca) {
       let asking = null; // the promise that the line is empty
       let focus = '';
 
-      ask = (home) => {
+      // next: before all others, because the owner looks at it
+      ask = (home, next = false) => {
         if (now === home) now = null;
-        line.add(home);
+        const others = next ? [...line] : [];
+        if (next) line.clear();
+        for (const one of [home, ...others]) line.add(one);
         return asking ??= askAll();
       };
       // Titles and tasks come along in the answer. They are not looked at.
       async function askAll() {
         let wrong = null;
-        for (const home of line) { // one that comes again goes to the end
+        while (line.size) {
+          const [home] = line;
           try { await askOne(home); } catch (error) { unsure.add(home); wrong ??= error; } // asked again with the next minute
         }
         asking = null;
@@ -61,7 +79,7 @@ export function orcaSource(orca) {
         let agents = [];
         let later = false;
         try {
-          ({ agents } = await orca.host.call('agents.list', { workspaceId: home }));
+          agents = await agentsOf(orca, home);
         } catch (error) { later = LATER.includes(error?.code); }
         if (now !== home) return;
         now = null;
@@ -90,7 +108,7 @@ export function orcaSource(orca) {
         const { workspaceId: home, displayName, terminals } = context;
         if (displayName) report.place({ home, name: displayName });
         const now = JSON.stringify([home, terminals.map(({ id }) => id)]);
-        if (now !== focus) ask(home);
+        if (now !== focus) ask(home, true);
         focus = now;
       });
       orca.on('workspace.removed', ({ workspaceListId, workspaceId }) => {
@@ -102,7 +120,7 @@ export function orcaSource(orca) {
         report.gone(home);
       });
 
-      const askEach = (all) => Promise.all([...all].map(ask));
+      const askEach = (all) => Promise.all([...all].map((home) => ask(home)));
       whileSeen(() => askEach(new Set([...lit, ...unsure]))); // a closed chat says nothing
       await askEach(homes);
     },

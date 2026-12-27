@@ -22,7 +22,7 @@ Orca stops the first time and lists the access Blinkton asks for. Read it, then 
 
 1. Open the panel: click the Blinkton icon in the right sidebar, or run `orca plugin open electronicguy97.blinkton`.
 2. Choose English or Korean at the top. You can change it later under **Setup**.
-3. Press a window. Orca opens that bot's chat.
+3. Press a window. Orca opens that bot's chat, or its workspace when it can't tell which chat to open.
 
 There is nothing to set up. Your bots move in on their own.
 

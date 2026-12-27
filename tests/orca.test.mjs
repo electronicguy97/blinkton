@@ -253,6 +253,50 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('끝내 대답하지 않는 집이 있어도 나머지 집과 다음 분을 묻고, 늦게 온 그 대답은 버린다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; };
+      const late = window.setTimeout; window.setTimeout = (job, ms) => late(job, ms === 5000 ? 50 : ms);
+      const real = orca.host.call; window.held = null; orca.host.call = async (method, input) => { const answer = structuredClone(await real(method, input)); if (window.mute === input.workspaceId) await new Promise((go) => { held = go; }); return answer; };`) });
+    await page.evaluate(`window.mute = 'folder:1'; running['folder:1'] = [${JSON.stringify(row('s1', 'working', 1))}]; running['folder:2'] = [${JSON.stringify(row('s2', 'waiting', 1))}]; look('folder:1', '대장'); look('folder:2', '별이')`);
+    await page.until(`document.querySelector('[data-bot="r2"]').classList.contains('is-wait')`, '대답 없는 집 뒤의 집을 묻지 않습니다');
+    await page.evaluate(`window.old = held; mute = ''; running['folder:1'] = [${JSON.stringify(row('s1', 'waiting', 1))}]; minutes.forEach((job) => job())`);
+    await page.until(`document.querySelector('[data-bot="r1"]').classList.contains('is-wait')`, '대답 없던 집을 다음 분에 다시 묻지 않습니다');
+    await page.evaluate(`old(); new Promise((done) => setTimeout(done, 100))`);
+    check(await seen(page) === '대장:wait,별이:wait', `늦게 온 대답 뒤에 ${await seen(page)}`);
+    return page;
+  });
+
+  test('집이 많아 차례가 길어도 방금 본 집을 먼저 묻고, 한 번에 한 집씩만 묻는다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`const real = orca.host.call; window.busy = 0; window.most = 0;
+      orca.host.call = async (...a) => { most = Math.max(most, busy += 1); await new Promise((done) => setTimeout(done, 20)); busy -= 1; return real(...a); };`) });
+    await page.evaluate(`for (let i = 0; i < 40; i += 1) { running['folder:' + i] = []; look('folder:' + i, '봇 ' + i); }`);
+    await page.until('asked.length >= 40 && !busy', '모두 묻지 않습니다', 5000);
+    await page.evaluate(`localStorage.setItem('running', JSON.stringify(running))`);
+    await page.go('tests/statuses.html');
+    await page.until('asked.length > 2', '처음에 묻지 않습니다');
+    const before = await page.evaluate(`running['folder:39'] = [${JSON.stringify(row('s', 'waiting', 1))}]; look('folder:39', '봇 39'); asked.length`);
+    await page.until(`asked.includes('agents.list folder:39')`, '본 집을 묻지 않습니다', 5000);
+    const turn = await page.evaluate(`asked.indexOf('agents.list folder:39')`) - before;
+    check(turn <= 1, `방금 본 집을 ${turn}집 뒤에 묻습니다`);
+    await page.until('new Set(asked).size === 40 && !busy', '나머지 집을 묻지 않습니다', 5000);
+    check(await page.evaluate('most') === 1, '여러 집을 한꺼번에 묻습니다');
+    return page;
+  });
+
+  test('대답의 모양이 틀리면 대답하지 않은 집으로 두고, 처리하지 않은 오류를 남기지 않는다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; }; window.wrong = 0; addEventListener('unhandledrejection', () => { wrong += 1; });
+      const real = orca.host.call; orca.host.call = async (...a) => { const answer = await real(...a); return 'odd' in window ? odd : answer; };`) });
+    await page.evaluate(`tell('folder:1', 's1', 'working'); running['folder:1'] = []`);
+    for (const odd of ['null', '{}', '{ agents: null }', '{ agents: "x" }', '{ agents: { length: 1 } }', '{ agents: [null] }']) {
+      await page.evaluate(`odd = ${odd}; asked.length = 0; minutes.forEach((job) => job()); new Promise((done) => setTimeout(done, 60))`);
+      check(await page.evaluate('asked.length') === 1 && await seen(page) === '새 봇:work', `${odd} 뒤에 ${await seen(page)}, 물은 수 ${await page.evaluate('asked.length')}`);
+    }
+    check(await page.evaluate('wrong') === 0, `처리하지 않은 오류가 ${await page.evaluate('wrong')}번 생깁니다`);
+    await page.evaluate(`delete window.odd; minutes.forEach((job) => job())`);
+    await page.until(`document.querySelector('.home.is-rest')`, '다시 묻지 않습니다');
+    return page;
+  });
+
   test('먼저 고른 것을 저장하지 못해도 마지막에 고른 것은 바로 저장한다', async () => {
     const { keeper } = await import('../panel/store.mjs');
     for (const save of ['keeper', 'town']) {

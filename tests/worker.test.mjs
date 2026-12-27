@@ -127,6 +127,16 @@ export default (test, openPage) => {
     check(rows.length === 2 && rows[1].kind === 'answer' && rows[1].of === 'msg_1' && !JSON.stringify(rows).includes(SECRET), `읽은 것이 ${JSON.stringify(rows)}`);
   });
 
+  test('답이 가리키는 부탁은 번호처럼 생긴 것만 넘기고, 종류는 아는 이름만 센다', async () => {
+    const read = (messages) => createLetters(fakeOrca({ messages, agents: [agent('a', 'folder:1'), agent('b', 'folder:2')] }).run)();
+    for (const requestId of [SECRET, 'two words', 'x'.repeat(65), '', '<b>', 'msg_1\n']) {
+      const rows = await read([message(1, 'question', chat('a'), chat('b')), message(2, 'status', chat('b'), chat('a'), { requestId })]);
+      check(rows.length === 1, `${JSON.stringify(requestId)}을 번호로 넘깁니다: ${JSON.stringify(rows)}`);
+    }
+    const odd = await read(['__proto__', 'constructor', 'toString', 'hasOwnProperty'].map((type, i) => message(i + 1, type, chat('a'), chat('b'))));
+    check(odd.length === 0, `모르는 종류를 ${odd.length}건으로 셉니다`);
+  });
+
   test('작업자는 네 가지 부탁만 받고, 실패해도 읽은 글을 오류에 담지 않는다', async () => {
     const { default: activate } = await import(pathToFileURL(path.join(ROOT, 'worker', 'worker.mjs')));
     const calls = [];
@@ -365,7 +375,7 @@ export default (test, openPage) => {
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
     await page.press('[data-remake]');
-    await page.until(`document.querySelector('.toast').textContent === 'SOUL.md를 찾지 못해 모습을 그대로 두었습니다.'`, '지침서가 없는 것을 알리지 않습니다');
+    await page.until(`document.querySelector('.toast').textContent === 'SOUL.md가 없거나 링크라서 읽지 않았습니다. 모습은 그대로입니다.'`, '지침서가 없는 것을 알리지 않습니다');
     check(await page.evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('village')).residents.map((r) => [r.look, r.chosen]))`) === before, '지침서가 없는데 모습을 바꿉니다');
     return page;
   });
