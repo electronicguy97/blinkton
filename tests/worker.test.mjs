@@ -99,6 +99,27 @@ export default (test, openPage) => {
     check(orca.ran.join() === [read, 'agent list --json', read, read, 'agent list --json'].join(), `쓴 명령이 ${orca.ran.join()}`);
   });
 
+  test('쉬던 작업자가 다시 켜져도 닫힌 대화의 편지를 알고, 번호만 저장하며, 저장하지 못해도 읽는다', async () => {
+    const all = { messages: [message(1, 'question', chat('a'), chat('b')), message(2, 'question', 'run:run_1', chat('b')), message(3, 'question', chat('a'), chat('b')), message(4, 'status', chat('b'), 'run:run_1', { requestId: 'msg_3' })], agents: [agent('a', 'folder:1'), agent('b', 'folder:2')] };
+    let saved = null;
+    let writes = 0;
+    const kept = { get: async () => saved, set: async (value) => { writes += 1; saved = structuredClone(value); } };
+    const before = await createLetters(fakeOrca(all).run, Date.now, kept)();
+    all.agents.length = 0;
+    const again = createLetters(fakeOrca(all).run, Date.now, kept);
+    check(before.length === 4 && JSON.stringify(await again()) === JSON.stringify(before), '다시 켜진 뒤 편지가 달라집니다');
+    await again();
+    check(writes === 1, `바뀐 것이 없는데 ${writes}번 저장합니다`);
+    check(!JSON.stringify(saved).includes(SECRET) && Object.keys(saved).join() === 'chats,questions,leads', `저장한 것이 ${JSON.stringify(saved)}`);
+    all.agents.push(agent('a', 'folder:1'), agent('b', 'folder:2'));
+    const no = async () => { throw new Error('full'); };
+    check((await createLetters(fakeOrca(all).run, Date.now, { get: no, set: no })()).length === 4, '저장하지 못하면 읽지 않습니다');
+    all.messages = Array.from({ length: 900 }, (_, i) => message(i + 10, 'question', chat(`c${i}`), chat('b')));
+    all.agents.push(...Array.from({ length: 900 }, (_, i) => agent(`c${i}`, 'folder:3')));
+    await createLetters(fakeOrca(all).run, Date.now, kept)();
+    check(saved.chats.length === 200 && saved.questions.length === 200 && saved.chats.some(([one]) => one === 'b'), '저장하는 것에 끝이 없거나 방금 말한 대화를 잊습니다');
+  });
+
   test('목록에서 한 번 빠진 대화도 시간이 지나면 다시 찾는다', async () => {
     const all = { messages: [message(1, 'question', chat('a'), chat('b'))], agents: [agent('a', 'folder:1')] };
     const orca = fakeOrca(all);
@@ -132,7 +153,7 @@ export default (test, openPage) => {
     const calls = [];
     const wire = async (run) => {
       const asks = {};
-      activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, host: { call: async (method, params) => {
+      activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async (method, params) => {
         calls.push([method, params]);
         return { workspaces: [
           { id: 'folder:1', name: '대장', path: 'C:\\Users\\me\\.orca\\bots\\bot-1', branch: SECRET },
@@ -143,8 +164,8 @@ export default (test, openPage) => {
     };
     const asks = await wire(async () => { throw new Error('orca orchestration inbox failed (1)'); });
     check(Object.keys(asks).join() === 'places,traits,letters,open', `받는 부탁이 ${Object.keys(asks)}`);
-    const places = await asks.places();
-    check(places.map(({ home, name, bot }) => `${home} ${name} ${bot}`).join() === 'folder:1 대장 true,folder:2 별이 true,wt 작업 false' && !JSON.stringify(places).includes(SECRET), `봇 목록이 ${JSON.stringify(places)}`);
+    const { places, whole } = await asks.places();
+    check(whole && places.map(({ home, name, bot }) => `${home} ${name} ${bot}`).join() === 'folder:1 대장 true,folder:2 별이 true,wt 작업 false' && !JSON.stringify(places).includes(SECRET), `봇 목록이 ${JSON.stringify(places)}`);
     await asks.open({ home: 'folder:1' });
     check(JSON.stringify(calls) === JSON.stringify([['workspace.list', { includeStatus: true }], ['workspace.list', undefined], ['workspace.open', { workspaceId: 'folder:1' }]]), '다른 일을 Orca에 시킵니다');
     const ran = [];
@@ -213,7 +234,7 @@ export default (test, openPage) => {
         if (name === 'open') window.opened = input;
         if (name === 'traits') { window.read = input.homes; return Object.fromEntries(input.homes.map((home) => [home, window.guides?.[home] ?? { role: 'none', mood: 'none', guide: false }])); }
         if (window.broken) throw new Error('unavailable');
-        return structuredClone(window[name] ?? null);
+        return structuredClone(name === 'places' ? { places: window.places, whole: true } : window[name] ?? null);
       } },
     };
     window.tell = (home, state, outcome) => on['agent.status.changed']({ workspaceId: home, workspaceListId: home, paneKey: 'pane-' + home, sessionId: 's-' + home, title: '${SECRET}',
@@ -262,7 +283,7 @@ export default (test, openPage) => {
         ['gone', 'Gone', null, {}],
       ].map(([id, name, where, files]) => ({ id, name, path: where ? folder(where, files) : path.join(root, '.orca/bots/bot-9'), hostId: id === 'ssh' ? 'ssh:box' : id === 'en' ? null : 'local' }));
       const asks = {};
-      activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, host: { call: async () => ({ workspaces: rows }) } }, async () => { throw new Error('no command'); }, root);
+      activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async () => ({ workspaces: rows }) } }, async () => { throw new Error('no command'); }, root);
       const answer = await asks.traits({ homes: [...rows.map(({ id }) => id), 'unknown'] });
       const said = Object.entries(answer).map(([id, { role, guide }]) => `${id} ${role} ${guide}`).sort().join();
       check(said === 'claude music true,en money true,folder garden true,gone none false,ja none true,ko cook true,none none false', `읽은 것이 ${said}`);
@@ -299,8 +320,8 @@ export default (test, openPage) => {
     const { default: activate } = await import(pathToFileURL(path.join(ROOT, 'worker', 'worker.mjs')));
     const places = async (rows) => {
       const asks = {};
-      activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, host: { call: async () => ({ workspaces: rows.map(([where, state], i) => ({ id: `${i}`, name: 'n', path: where, ...(state && { status: { state } }) })) }) } });
-      return (await asks.places()).map(({ bot, here }) => `${Number(bot)}${Number(here)}`).join();
+      activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async () => ({ workspaces: rows.map(([where, state], i) => ({ id: `${i}`, name: 'n', path: where, ...(state && { status: { state } }) })) }) } });
+      return (await asks.places()).places.map(({ bot, here }) => `${Number(bot)}${Number(here)}`).join();
     };
     check(await places([['C:\\Users\\a b\\.orca\\bots\\bot-1'], ['/Users/a/.orca/bots/bot-1'], ['/home/a/.orca/bots/my bot'], ['/home/a/.orca/bots'], ['/Users/a/orca/bots/x'], ['/Users/a/shop', 'working'], ['/Users/a/shop2', 'permission'], ['/Users/a/shop3', 'done'], ['/Users/a/shop4', 'inactive']]) === '11,11,11,00,00,01,01,00,00', '봇의 폴더나 일하는 곳을 잘못 알아봅니다');
     check(await places([['/Users/a/.orca/bots/bot-1/'], ['C:\\Users\\a\\.orca\\bots\\bot-1\\'], ['/Users/a/.orca/bots/'], ['/Users/a/.orca/bots/bot-1/work/'], ['/Users/a/.orca/bots/.'], ['/Users/a/.orca/bots/../'], ['/Users/a/.orca/bots/.b']]) === '11,11,00,00,00,00,11', '끝에 구분자가 있는 봇의 폴더를 알아보지 못합니다');

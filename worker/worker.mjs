@@ -1,5 +1,5 @@
 // The part with full access. It answers four requests of the panel and does nothing on its own:
-//   places   the workspaces of Orca by name, and which of them are homes of bots
+//   places   the workspaces of Orca by name, which of them are homes of bots, and whether these are all
 //   traits   what bots are for, two words for each, from the guides in their own folders (soul.mjs)
 //   letters  what bots sent each other, without titles and texts (letters.mjs)
 //   open     shows a chat of a bot, or else its workspace, in Orca when the owner presses its window or note
@@ -27,13 +27,13 @@ const orcaCommand = (args) => new Promise((resolve, reject) => {
 
 export default function activate(orca, run = orcaCommand, user = homedir()) {
   const isMine = (folder) => path.relative(path.join(user, '.orca', 'bots'), path.dirname(path.resolve(folder))) === '';
-  const letters = createLetters(run);
+  const letters = createLetters(run, Date.now, { get: () => orca.storage.get('chats'), set: (value) => orca.storage.set('chats', value) });
   orca.panels.handle('places', async () => {
-    const { workspaces } = await orca.host.call('workspace.list', { includeStatus: true });
-    const all = workspaces.map(({ id, name, path, status }) => ({ home: id, name, bot: BOT_HOME.test(path), state: status?.state }));
+    const { workspaces, truncated } = await orca.host.call('workspace.list', { includeStatus: true });
+    const all = workspaces.map(({ id, name, path, status, hostId }) => ({ home: id, name, bot: BOT_HOME.test(path), near: (hostId ?? 'local') === 'local', state: status?.state }));
     const bots = all.some(({ bot }) => bot);
     // here: worth a window from the start. Without any bot that is every agent, also one that is done.
-    return all.map(({ state, ...place }) => ({ ...place, here: place.bot || ['working', 'permission', ...(bots ? [] : ['done'])].includes(state) }));
+    return { whole: !truncated, places: all.map(({ state, ...place }) => ({ ...place, here: place.bot || ['working', 'permission', ...(bots ? [] : ['done'])].includes(state) })) };
   });
   orca.panels.handle('traits', async ({ homes }) => {
     const { workspaces } = await orca.host.call('workspace.list');

@@ -1,4 +1,5 @@
 // Puts the parts together: a source reports to the village, the store keeps it, and the view draws it.
+import { shownOf } from './rules.mjs';
 import { createVillage } from './village.mjs';
 import { keeper, openStore } from './store.mjs';
 import { createView } from './view.mjs';
@@ -68,26 +69,41 @@ export async function startApp(root, source, storage) {
     },
   });
   let soon;
-  function draw() {
+  // Everything there is to see, put together only when somebody sees it.
+  function look() {
     const talks = village.talks();
-    view.update({
-      hour: hourOf(new Date(), sky === 'fast'), sky, first, cleared: village.data.cleared,
+    clearTimeout(soon);
+    if (talks.some(({ phase }) => phase !== 'wait')) soon = setTimeout(draw, 5000); // a letter arrives
+    return {
+      hour: hourOf(new Date(), sky === 'fast'), sky, first, cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', lost && 'lost'].filter(Boolean),
       people: village.people(), teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
-    });
-    clearTimeout(soon);
-    if (talks.some(({ phase }) => phase !== 'wait')) soon = setTimeout(show, 5000); // a letter arrives
+    };
   }
+  // Orca tells many things at once: they are drawn and saved together, as soon as all of them are told.
+  let drawn = true;
+  function draw() {
+    if (!drawn) return;
+    drawn = false;
+    queueMicrotask(() => { drawn = true; view.update(look); });
+  }
+  let kept = true;
   function show() {
     draw();
+    if (!kept) return;
+    kept = false;
+    queueMicrotask(() => { kept = true; save(); });
+  }
+  function save() {
     settings.again();
     store.save(village.data).then(() => saved(true), () => saved(false));
   }
-  const report = Object.fromEntries(['agent', 'roster', 'place', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
+  const report = Object.fromEntries(['agent', 'roster', 'place', 'only', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
   const { letters } = report;
   report.letters = (list) => { told = true; letters(list); };
   report.lost = (is) => { if (lost !== is) { lost = is; draw(); } };
-  show();
-  setInterval(show, 60000); // the minutes on the pages, and a new hour
+  const minute = () => { village.tick(); show(); }; // the minutes on the pages, a new hour and a new day
+  minute();
+  setInterval(minute, 60000);
   await source.start(report, village.homes(), village.unnamed());
 }

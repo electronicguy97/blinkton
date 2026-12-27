@@ -1,5 +1,6 @@
 // Teams that come from who talks to whom, with made-up bots.
 import { check } from './browser.mjs';
+import { shownOf } from '../panel/rules.mjs';
 import { createVillage } from '../panel/village.mjs';
 import { groupsOf } from '../panel/teams.mjs';
 
@@ -148,6 +149,8 @@ export default (test, openPage) => {
     const noon = (day) => new Date(2026, 0, day, 12).getTime();
     const work = (home, day, state = 'done') => { for (const one of ['work', state]) made.agent({ home, key: home, state: one, since: noon(day), at: noon(day), outcome: 'done' }); };
     work('a', 4);
+    check(made.paper(noon(5)) === null, '날을 세기 전에 신문이 나옵니다');
+    made.tick(noon(5));
     check(made.paper(noon(5)) === null, '첫날부터 신문이 나옵니다');
     work('a', 5); work('b', 5, 'wait');
     made.letters(letters([['a', 'b', 3]], noon(5)), noon(5));
@@ -169,8 +172,14 @@ export default (test, openPage) => {
     }
     made.clear('r1', made.notes('r1').slice(0, 2));
     check(!Object.values(made.data.days).at(-1).built, '덜 지은 자리가 소식이 됩니다');
+    made.tick();
     made.clear('r1', [...made.notes('r1')]);
-    check(Object.values(made.data.days).at(-1).built.join() === 'garden,tree', `새로 생긴 것이 ${Object.values(made.data.days).at(-1).built}`);
+    const built = () => Object.values(made.data.days).at(-1).built.join();
+    check(built() === 'garden' && shownOf(made.data) === 3 && made.data.cleared === 8, `한 번에 여럿 생깁니다: ${built()}`);
+    made.tick();
+    check(built() === 'garden', '같은 날 볼 때마다 새로 생깁니다');
+    made.tick(Date.now() + DAY);
+    check(built() === 'tree' && shownOf(made.data) === 8 && !('shown' in made.data), `다음 날 새로 생긴 것이 ${built()}`);
   });
 
   for (const width of [219, 350]) test(`봇 화면에서 팀을 고르고 까닭을 보고 자동으로 되돌린다 (폭 ${width})`, async () => {

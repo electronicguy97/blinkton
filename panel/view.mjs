@@ -28,6 +28,7 @@ export function createView(root, on) {
   root.append(bar, troubles, main, over, toast);
 
   let state = null;
+  let next = null; // what makes the state, until somebody sees it
   let tab = 'alley';
   let card = null;
   let shown = null;
@@ -129,7 +130,9 @@ export function createView(root, on) {
   }
 
   function draw() {
-    if (!state || !main.clientWidth) return; // not on the screen: drawn when it gets its width back
+    if (!main.clientWidth) return; // not on the screen: drawn when it gets its width back
+    if (next) { state = next(); next = null; }
+    if (!state) return;
     root.dataset.hour = state.hour;
     drawBar();
     troubles.replaceChildren(...state.troubles.map((word) => el('p', 'trouble', t[word])));
@@ -157,8 +160,9 @@ export function createView(root, on) {
   })).observe(main);
 
   return {
-    update(next) {
-      state = next;
+    // look() gives the state. It is called when the panel is on the screen, and not for every update while it is hidden.
+    update(look) {
+      next = look;
       if (open.length) draw(); else ui.go(tab);
     },
     say: ui.say,

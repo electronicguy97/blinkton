@@ -1,15 +1,10 @@
 // The card of a team, over the alley: why these bots live together, who they are, and what the owner calls them.
 import { PIN } from '../art/icons.mjs';
 import { button, el, face, field, icon } from '../parts.mjs';
+import { together } from '../rules.mjs';
 import { t } from '../words.mjs';
 
 const MOST = 3; // pairs that say why
-
-// How many notes about work of two bots that are in this team now were put away.
-export function together({ people, ties }, id) {
-  const team = new Map(people.map((bot) => [bot.id, bot.team]));
-  return ties.filter(({ a, b }) => team.get(a) === id && team.get(b) === id).reduce((sum, { count }) => sum + count, 0);
-}
 
 export function pair(by, { a, b }, says, extra = []) {
   const row = el('li');

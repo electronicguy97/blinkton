@@ -1,7 +1,8 @@
 // What grew from the notes that were put away, what comes next, and the paper about the days before.
 import { PAPER } from '../art/icons.mjs';
-import { drawLot, LANTERNS, LOT_H, LOT_W, plan } from '../art/town.mjs';
+import { drawLot, LOT_H, LOT_W } from '../art/town.mjs';
 import { button, el, icon, paint, title, top } from '../parts.mjs';
+import { LANTERNS, plan } from '../rules.mjs';
 import { t } from '../words.mjs';
 import { grassAt } from './alley.mjs';
 import { goal } from './notes.mjs';
@@ -10,7 +11,7 @@ const date = (day) => { const [year, month, n] = day.split('-').map(Number); ret
 const dated = ({ from, to }) => (from === to ? t.newsDay(date(to)) : t.newsSpan(t.day(date(from)), t.day(date(to))));
 
 export function town(ui) {
-  function next(lot, { hour, cleared, people }) {
+  function next(lot, { hour, grown, people }) {
     const node = el('div', 'next');
     if (lot) {
       const says = el('div');
@@ -20,7 +21,7 @@ export function town(ui) {
       meter.append(bar);
       says.append(el('small', '', t.nextUp), el('h2', '', t.lots[lot.id]), el('p', '', t.toGo(lot.need - lot.done)), meter);
       node.append(paint(drawLot(lot, hour, false, 0), LOT_W, LOT_H), says);
-    } else node.append(el('p', '', cleared < LANTERNS ? goal(cleared) : t.allBuilt));
+    } else node.append(el('p', '', grown < LANTERNS ? goal(grown) : t.allBuilt));
     if (people.some(({ away, note }) => !away && note)) node.append(button('keep', t.goNotes, () => ui.go('notes')));
     return node;
   }
@@ -35,14 +36,14 @@ export function town(ui) {
     return row;
   }
 
-  function lots(grown, { hour, cleared }) {
+  function lots(built, { hour, grown }) {
     const node = el('div', 'lots');
-    node.style.gridTemplateColumns = `repeat(${Math.max(1, Math.min(grown.length, Math.floor((ui.width() + 4) / LOT_W)))}, ${LOT_W * 2}px)`;
+    node.style.gridTemplateColumns = `repeat(${Math.max(1, Math.min(built.length, Math.floor((ui.width() + 4) / LOT_W)))}, ${LOT_W * 2}px)`;
     node.style.backgroundImage = grassAt(hour);
-    node.append(...grown.map((lot, i) => {
+    node.append(...built.map((lot, i) => {
       const one = button('lot', undefined, () => ui.say(t.lots[lot.id]));
       one.setAttribute('aria-label', t.lots[lot.id]);
-      one.append(paint(drawLot(lot, hour, cleared >= LANTERNS, i % 2), LOT_W, LOT_H));
+      one.append(paint(drawLot(lot, hour, grown >= LANTERNS, i % 2), LOT_W, LOT_H));
       return one;
     }));
     return node;
@@ -51,16 +52,16 @@ export function town(ui) {
   return {
     className: 'town',
     blocks(state) {
-      const { hour, cleared, people, paper } = state;
-      const all = plan(cleared);
+      const { hour, cleared, grown, people, paper } = state;
+      const all = plan(grown);
       const lot = all.find((one) => one.next);
-      const grown = all.filter(({ step, next: isNext }) => step && !isNext);
+      const built = all.filter(({ step, next: isNext }) => step && !isNext);
       const rest = all.filter(({ step, next: isNext }) => !step && !isNext);
       return [
-        ['next', [cleared, hour, people.some(({ away, note }) => !away && note)], () => next(lot, state)],
+        ['next', [grown, hour, people.some(({ away, note }) => !away && note)], () => next(lot, state)],
         ['news', paper, () => newsRow(paper)],
-        ...(grown.length ? [['lots', [cleared, hour, ui.width()], () => lots(grown, state)]] : []),
-        ['later', cleared, () => {
+        ...(built.length ? [['lots', [grown, hour, ui.width()], () => lots(built, state)]] : []),
+        ['later', [cleared, grown], () => {
           const node = el('div', 'later');
           if (rest.length) {
             const list = el('ul');

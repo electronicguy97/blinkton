@@ -2,7 +2,7 @@
 // Another place to live (a worker, VS Code) needs only its own file with the same shape:
 //   source.start(report, homes, unnamed) begins to report and may ask about the homes that are already known, unnamed: those without a name.
 //   report.agent({ home, key, pane, state, since, at, outcome }), report.roster(home, agents), report.place({ home, name }),
-//   report.gone(home); village.mjs says what each means.
+//   report.gone(home), and report.came() if it wants to know that there is a new home; village.mjs says what each means.
 const STATE = { working: 'work', blocked: 'wait', waiting: 'wait', done: 'done' };
 const OUTCOME = { success: 'done', failure: 'failed', cancellation: 'stopped', interruption: 'stopped', superseded: 'superseded' };
 const LATER = ['rate_limited', 'unavailable', 'timeout']; // no answer yet. After any other error the workspace is gone or closed.
@@ -93,6 +93,7 @@ export function orcaSource(orca) {
         if (now !== focus) ask(home);
         focus = now;
       });
+      orca.on('workspace.created', () => report.came?.());
       orca.on('workspace.removed', ({ workspaceListId, workspaceId }) => {
         const home = workspaceListId ?? workspaceId;
         if (now === home) now = null;

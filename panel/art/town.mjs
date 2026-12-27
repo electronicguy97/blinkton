@@ -1,31 +1,6 @@
-// The lots below the building. Every note put away builds something; nothing is ever taken back.
+// Pictures of the lots and the ground they stand on. What stands when is in rules.mjs.
 import { Canvas, RAMP } from './engine.mjs';
 export const LOT_W = 56; export const LOT_H = 62; const B = 49; // B: where things stand
-
-// at: how many notes put away until each step of a lot. The last one opens it.
-export const LOTS = [
-  { id: 'garden', at: [1, 2, 3] },
-  { id: 'tree', at: [5, 8] },
-  { id: 'market', at: [14], shop: true },
-  { id: 'pond', at: [18, 22] },
-  { id: 'umbrella', at: [32], shop: true },
-  { id: 'clock', at: [44] },
-  { id: 'returns', at: [58], shop: true },
-  { id: 'glasshouse', at: [74] },
-  { id: 'gossip', at: [92], shop: true },
-];
-export const LANTERNS = 100; // strings of lights over everything; from here every note adds a star
-
-// What the lots look like after n notes: step 0 is still empty, need/done count the fence of the next one, until it is whole.
-export function plan(n) {
-  let before = 0; let next = true;
-  return LOTS.map((lot) => {
-    const step = lot.at.filter((a) => n >= a).length; const goal = lot.at.at(-1);
-    const out = { ...lot, step, full: step === lot.at.length, next: false, need: 0, done: 0 };
-    if (n < goal && next) { Object.assign(out, { next: true, need: goal - before, done: n - before }); next = false; }
-    before = lot.at.at(-1); return out;
-  });
-}
 
 const G = (z, e) => ({ z, e });
 const pane = (c, x, y, w, h, m = 'wood') => { c.rect(x - 1, y - 1, w + 2, h + 2, m, 0.6, { z: 6, edge: 0.8 }); c.rect(x, y, w, h, 'yellow', 0, G(5, 4)); };

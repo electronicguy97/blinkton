@@ -1,6 +1,6 @@
 import { check } from './browser.mjs';
 import { createVillage } from '../panel/village.mjs';
-import { plan } from '../panel/art/town.mjs';
+import { plan } from '../panel/rules.mjs';
 import { openStore } from '../panel/store.mjs';
 
 const MIN = 60000;

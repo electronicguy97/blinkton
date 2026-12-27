@@ -1,7 +1,7 @@
 // What needs the owner: who waits for an answer, the longest first, and then what is done.
 import { CALM_H, CALM_W, drawCalm } from '../art/icons.mjs';
-import { LANTERNS, plan } from '../art/town.mjs';
 import { button, el, face, paint, title } from '../parts.mjs';
+import { goalAt } from '../rules.mjs';
 import { t } from '../words.mjs';
 
 const hour = (at) => new Date(at).toTimeString().slice(0, 5).replace(/^0/, '');
@@ -20,10 +20,9 @@ export function calm(kind, says, more) {
 }
 
 // What the town gets next.
-export function goal(cleared) {
-  const lot = plan(cleared).find(({ next }) => next);
-  if (lot) return t.next(lot.need - lot.done, t.lots[lot.id]);
-  return cleared < LANTERNS ? t.next(LANTERNS - cleared, t.lanterns) : t.stars;
+export function goal(grown) {
+  const next = goalAt(grown);
+  return next ? t.next(next.left, t.lots[next.id] ?? t.lanterns) : t.stars;
 }
 
 const bad = ({ note }) => note === 'failed' || note === 'stopped';
@@ -66,7 +65,7 @@ export function notes(ui) {
 
   return {
     className: 'list',
-    blocks({ people, cleared }) {
+    blocks({ people, grown }) {
       const here = people.filter(({ away }) => !away);
       const waits = here.filter(({ status }) => status === 'wait').sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || 0);
       const done = here.filter(({ note }) => note).sort((a, b) => bad(b) - bad(a) || b.notes.at(-1).at - a.notes.at(-1).at);
@@ -87,7 +86,7 @@ export function notes(ui) {
         ...waits.map((bot) => [`wait ${bot.id}`, [bot.name, bot.look, bot.since && minutes(bot.since), door === bot.id], () => waitRow(bot)]),
         ...(done.length ? [
           ['finished', done.length, () => title(t.doneHead, done.length)],
-          ['goal', cleared, () => button('goal', goal(cleared), () => ui.go('town'))],
+          ['goal', grown, () => button('goal', goal(grown), () => ui.go('town'))],
         ] : []),
         ...done.map((bot) => [`done ${bot.id}`, [bot.name, bot.look, bot.linked, bot.notes, new Date().toDateString()], () => doneCard(bot)]),
         ...(fine.length > 1 ? [['all', fine.map(({ id, notes: mine }) => [id, mine]), () => button('wide', t.clearAll, () => ui.on.clear(fine.map(({ id, notes: mine }) => [id, [...mine]])))]] : []),

@@ -3,14 +3,14 @@ import { RAMP, Canvas } from '../art/engine.mjs';
 import { CUPS, GLASS, PIN } from '../art/icons.mjs';
 import { drawEmpty, EMPTY_H, EMPTY_W, NOTES } from '../art/notes.mjs';
 import { drawRopes, drawStreet, layout, PLATE_H, ropeColour } from '../art/street.mjs';
-import { drawGround, HOURS, LANTERNS, LOT_W } from '../art/town.mjs';
+import { drawGround, HOURS, LOT_W } from '../art/town.mjs';
 import { drawWindow, FRAMES, WIN_H, WIN_W } from '../art/windows.mjs';
 import { at, button, calmly, el, face, icon, K, paint } from '../parts.mjs';
+import { CUP, LANTERNS, together } from '../rules.mjs';
 import { language, t } from '../words.mjs';
-import { teamCard, together } from './team.mjs';
+import { teamCard } from './team.mjs';
 
 const MANY = 6; // with more bots there is a row to find one
-const CUP = [30, 60, 120]; // minutes a light is on until each cup
 const GRASS = 40; // the grass of a lot without its pavement
 
 const KNOCK = ['..ooooooooo..', '.oyyyyyyyyyo.', 'oyyyyyyyyyyyo', 'oyyyykkkyyyyo', 'oyyyykkkyyyyo', 'oyyyykkkyyyyo', 'oyyyyykyyyyyo', 'oyyyyyyyyyyyo', 'oyyyykkkyyyyo', 'oyyyyyyyyyyyo', '.oyyyyyyyyyo.', '..oooyyoooo..', '....oyo......', '....oo.......'];
@@ -191,7 +191,7 @@ export function alley(ui) {
   }
 
   function update(state, here, room) {
-    const { hour, cleared, talks } = state;
+    const { hour, grown, talks } = state;
     const width = ui.width();
     const by = new Map(here.map((bot) => [bot.id, bot]));
     const teams = state.teams.filter(({ members }) => members.length);
@@ -201,7 +201,7 @@ export function alley(ui) {
       streets.style.backgroundImage = scene(hour).sky;
       streets.style.backgroundColor = `rgb(${HOURS[hour].sky[4]})`;
     }
-    const extra = Math.max(0, Math.min(80, cleared - LANTERNS));
+    const extra = Math.max(0, Math.min(80, grown - LANTERNS));
     if (changed('stars', [hour, width, extra])) {
       const next = hour === 'day' ? el('span') : drawStars(width, extra);
       stars.replaceWith(next);

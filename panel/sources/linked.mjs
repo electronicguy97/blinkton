@@ -29,18 +29,22 @@ export function linkedSource(orca) {
         try { await placesBut(gone); } finally { looking.delete(gone); }
       }
       async function placesBut(gone) {
-        const all = (await orca.plugin.request('places')).filter(({ home, here }) => here || known.has(home));
+        const before = new Set(known);
+        const { places: list, whole } = await orca.plugin.request('places');
+        // Whoever moved in since the question is not on the list yet.
+        if (whole) report.only([...list.map(({ home }) => home), ...[...known].filter((home) => !before.has(home))]);
+        const all = list.filter(({ home, here }) => here || known.has(home));
         const fresh = all.filter(({ home }) => !settled.has(home));
         const bots = fresh.filter(({ bot }) => bot).map(({ home }) => home);
         const traits = bots.length ? await orca.plugin.request('traits', { homes: bots }).catch(() => ({})) : {};
         const kinds = new Map();
         for (const { home, bot } of fresh) if (!bot) kinds.set(home, await kindIn(home));
-        for (const { home, name, bot } of all.filter((place) => !gone.has(place.home))) {
+        for (const { home, name, bot, near } of all.filter((place) => !gone.has(place.home))) {
           const found = !known.has(home);
           known.add(home);
           if (!met.has(home)) met.set(home, Date.now());
           if (!bot || traits[home]?.guide || Date.now() - met.get(home) >= LATE) settled.add(home);
-          report.place({ home, name, bot, traits: traits[home], kind: kinds.get(home) });
+          report.place({ home, name, bot, near, traits: traits[home], kind: kinds.get(home) });
           if (found) statuses.ask(home);
         }
       }
@@ -76,6 +80,7 @@ export function linkedSource(orca) {
           if (found) statuses.ask(event.home); // more may run in it than the one that was heard of
           soon();
         },
+        came() { places().catch(() => {}); },
         // The owner looks at a workspace. Only places() knows whether it is a bot, and what its guide says.
         place(event) {
           if (settled.has(event.home)) report.place(event);

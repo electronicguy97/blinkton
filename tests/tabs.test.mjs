@@ -1,6 +1,6 @@
 // The tabs and what is on them that is not about notes, looks, teams or letters.
 import { check } from './browser.mjs';
-import { dayOf } from '../panel/village.mjs';
+import { dayOf } from '../panel/rules.mjs';
 
 const MIN = 60000;
 const work = (i, ago, state = 'work') => `fake.agent({ home: 'home-${i}', key: 'agent-${i}', pane: 'pane-${i}', state: '${state}', since: Date.now() - ${ago * MIN}, at: Date.now() });`;
