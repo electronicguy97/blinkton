@@ -118,6 +118,7 @@ function grow(data, { at }) {
 
 const RULES = {
   // An agent of a bot ended a work. outcome: done, failed, stopped or unknown
+  'work.known': [(data, { bot, outcome, at }) => { const works = today(data, at).works?.[bot]; if (works?.unknown) { works.unknown -= 1; add(works, outcome); } }], // how a work ended that was counted already
   'work.ended': [(data, { bot, outcome, at }) => add((today(data, at).works ??= {})[bot] ??= {}, outcome)],
   // A bot began to wait for the owner.
   'bot.waits': [(data, { bot, at }) => { const day = today(data, at); day.knocked = both(day.knocked, [bot]); }],

@@ -30,7 +30,7 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
   const letters = createLetters(run, Date.now, { get: () => orca.storage.get('chats'), set: (value) => orca.storage.set('chats', value) });
   orca.panels.handle('places', async () => {
     const { workspaces: list, truncated } = await orca.host.call('workspace.list', { includeStatus: true });
-    const workspaces = list.filter((one) => [one?.id, one?.path].every((word) => word && typeof word === 'string'));
+    const workspaces = list.filter((one) => [one?.id, one?.path].every((word) => typeof word === 'string' && word.trim()));
     const all = workspaces.map(({ id, name, path, status, hostId }) => ({ home: id, name, bot: BOT_HOME.test(path), near: (hostId ?? 'local') === 'local', state: status?.state }));
     const bots = all.some(({ bot }) => bot);
     // here: worth a window from the start. Without any bot that is every agent, also one that is done.
@@ -58,6 +58,6 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
       if (chat) { await run(openChat(chat, place.name)); return { chat: true }; }
     } catch { /* closed for good: its workspace is still there */ }
     await orca.host.call('workspace.open', { workspaceId: home });
-    return { chat: Boolean(place) && !BOT_HOME.test(place.path) }; // the workspace of a project holds the chat itself
+    return { chat: Boolean(place?.path) && !BOT_HOME.test(place.path) }; // the workspace of a project holds the chat itself
   });
 }

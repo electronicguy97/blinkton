@@ -16,21 +16,26 @@ const PAST = 60; // so many saves before a head are told in it
 export function paced(storage) {
   if (storage.paced) return storage;
   const sent = [];
-  async function call(method, ...args) {
-    if (sent.length === MOST_CALLS) {
+  // Waits until so many calls can follow each other at once.
+  async function room(calls) {
+    while (sent.length > MOST_CALLS - calls) {
       const delay = sent.shift() + 10000 - performance.now();
       if (delay > 0) await wait(Math.ceil(delay));
     }
+  }
+  async function call(method, ...args) {
+    if (sent.length >= MOST_CALLS) await room(1);
     sent.push(performance.now());
     for (let tries = 5; ; tries -= 1) {
       try { return await storage[method](...args); } catch (error) {
-        if (error?.code !== 'rate_limited' || tries === 1) throw error;
+        if (error?.code !== 'rate_limited' || tries === 1 || args[0] === HEAD) throw error; // whoever writes a head has to look again first
         await wait(2000 + Math.random() * 2000);
       }
     }
   }
   return {
     paced: true,
+    room,
     get: (key) => call('get', key),
     set: (key, value) => call('set', key, value),
     delete: (key) => call('delete', key),
@@ -119,8 +124,8 @@ async function read(storage, head) {
 // A JSON-backed store can reject a torn head before returning its value.
 // Other read failures must not turn into a rollback.
 async function getHead(storage, name) {
-  try { return await storage.get(name); }
-  catch (error) {
+  for (let tries = 5; ; tries -= 1) try { return await storage.get(name); } catch (error) {
+    if (error?.code === 'rate_limited' && tries > 1) { await wait(2000 + Math.random() * 2000); continue; }
     if (error instanceof SyntaxError) return {};
     throw error;
   }
@@ -178,9 +183,16 @@ async function write(storage, last, parts, retired, jump, before) {
   // On the first save the verified pages themselves are the only fallback.
   const backup = last.head ?? head;
   if (JSON.stringify(backup) !== JSON.stringify(last.backup)) await put(BACK, backup);
-  await alone();
   before?.(head);
-  await put(HEAD, head);
+  // Nothing may take long between the last look and the head: it would write over what was saved meanwhile.
+  for (let tries = 5; ; tries -= 1) {
+    await storage.room(3);
+    await alone();
+    try { await put(HEAD, head); break; } catch (error) {
+      if (error?.code !== 'rate_limited' || tries === 1) throw error;
+      await wait(2000 + Math.random() * 2000);
+    }
+  }
   return { head, backup, pages, parts };
 }
 

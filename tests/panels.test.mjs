@@ -282,4 +282,83 @@ export default (test) => {
     const gaps = heads.slice(1).map((at, i) => at - heads[i]);
     assert.ok(Math.max(...gaps) < 3000, `저장 사이가 ${gaps.map(Math.round)}`);
   });
+
+  test('마지막 쓰기가 한도에 걸려 기다린 뒤에는 그사이 다른 패널이 저장한 것을 먼저 받는다', async () => {
+    const [storage, a] = await two();
+    let refuse = true;
+    let refused;
+    const here = new Promise((done) => { refused = done; });
+    const b = await panel({ ...storage, set: async (key, value) => { if (refuse && key === 'v2.head') { refuse = false; refused(); throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' }); } return storage.set(key, value); } });
+    b.village.plant(1, 'yellow', T);
+    const saving = b.save();
+    await here;
+    a.village.plant(0, 'red', T);
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    await saving;
+    const { beds, residents } = await read(storage); // the first panel is closed by now
+    assert.deepEqual([beds[0]?.colour, beds[1]?.colour, residents[0].notes.length], ['red', 'yellow', 1]);
+  });
+
+  test('목록에서 끝난 것만 안 일이 실패였다고 알려지면 실패로 고친다', async () => {
+    const [storage, a, b] = await two();
+    const start = { ...work('x', 1), state: 'work', outcome: undefined };
+    const end = T + 3 * HOUR;
+    for (const { village } of [a, b]) village.agent(start);
+    a.village.roster('x', [{ key: 'x 1', state: 'done', since: end, at: end + 9000 }]);
+    b.village.agent({ ...work('x', 1, 'failed'), at: end, since: end });
+    await a.save();
+    await b.save();
+    await a.save(true);
+    for (const { residents, days } of [await read(storage), a.village.data]) {
+      assert.deepEqual(residents[0].notes.map(({ outcome, pane, count }) => [outcome, pane, count]), [['failed', 'p1', undefined]]);
+      const works = Object.values(days).map((day) => day.works?.r1).filter(Boolean);
+      assert.deepEqual(works.map(({ failed = 0, unknown = 0 }) => [failed, unknown]), [[1, 0]]);
+    }
+  });
+
+  test('강아지가 가져간 묶음의 일부만 돌려받아도 나머지를 잃지 않는다', async () => {
+    const [storage, a, b] = await two();
+    const near = (n) => ({ ...work('x', 0, 'done', `x ${n}`), pane: `p${n}`, at: T + n * 5000, since: T + n * 5000 });
+    for (const { village } of [a, b]) village.agent(near(1));
+    a.village.agent(near(2));
+    for (const { village } of [a, b]) village.collect(T + 3 * 86400000);
+    b.village.dogGivesBack();
+    await a.save();
+    await b.save();
+    const { taken, residents } = await read(storage);
+    const panes = (notes) => notes.flatMap(({ works }) => works.map(([, , pane]) => pane));
+    assert.deepEqual([panes(residents[0].notes), panes(taken.notes.flatMap(([, notes]) => notes))], [['p1'], ['p2']]);
+  });
+
+  test('0.1에서 온 묶음 쪽지도 두 패널에서 한 번만 센다', async () => {
+    const storage = memory();
+    storage.values.village = { version: 1, next: 2, seen: {}, cleared: 0, residents: [{ id: 'r1', home: 'x', name: 'x', bot: true, look: {}, notes: [{ outcome: 'failed', at: T + 5000, from: T, count: 2, pane: 'p1' }, { outcome: 'stopped', at: T + 9000, pane: 'p3' }] }] };
+    const [a, b] = [await panel(storage), await panel(storage)];
+    const list = a.village.keepsake([['r1', a.village.notes('r1')]]);
+    const old = structuredClone(b.village.notes('r1'));
+    a.village.clear('r1', list[0][1], T);
+    await a.save();
+    a.village.giveBack(list);
+    await a.save();
+    b.village.clear('r1', old, T);
+    await b.save();
+    const { cleared, residents } = await read(storage);
+    assert.deepEqual([cleared, residents[0].notes.length], [2, 0]);
+  });
+
+  test('한 패널만 들은 실패는 다른 패널이 그 집을 먼저 지웠어도 읽을 때까지 남고, 숫자처럼 생긴 별명은 그대로다', async () => {
+    const [storage, a, b] = await two();
+    b.village.agent(work('x', 1, 'failed'));
+    b.village.gone('x');
+    a.village.gone('x');
+    a.village.place({ home: 'z', name: 'z', bot: true, near: true });
+    await a.save();
+    b.village.place({ home: 'w', name: 'w', bot: true, near: true });
+    b.village.call('r3', 'r2');
+    await b.save();
+    await a.save(true);
+    const { residents } = await read(storage);
+    assert.deepEqual(residents.map(({ home, name, nick, left, notes }) => [home, name, nick, left, notes.length]).sort(), [[null, 'x', undefined, true, 1], ['w', 'w', 'r2', undefined, 0], ['y', 'y', undefined, undefined, 0], ['z', 'z', undefined, undefined, 0]].sort());
+  });
 };

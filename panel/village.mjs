@@ -31,6 +31,16 @@ function markOf(...words) {
   return (sum >>> 0).toString(36);
 }
 const marksOf = ({ works }) => (works ?? []).map(([mark]) => mark);
+// A note about the works that are not among these marks, or null when none is left.
+function without(note, marks) {
+  if (!isWhole(note)) return note;
+  const works = note.works.filter(([mark]) => !marks.has(mark));
+  if (works.length === note.works.length) return note;
+  if (!works.length) return null;
+  const { from, count, pane: _, works: __, ...rest } = note;
+  const [, at, pane] = works.at(-1);
+  return { ...rest, at, ...(pane && { pane }), ...(works.length > 1 && { from: works[0][1], count: works.length }), works };
+}
 const isWhole = ({ works, count }) => works?.length === (count ?? 1);
 const isSame = (a, b) => (isWhole(a) && isWhole(b) ? marksOf(a).some((mark) => marksOf(b).includes(mark)) : a.n === b.n && a.outcome === b.outcome && (a.from ?? a.at) === (b.from ?? b.at));
 const both = (...lists) => [...new Set(lists.flatMap((list) => list ?? []))];
@@ -219,8 +229,17 @@ export function createVillage(data = emptyVillage()) {
   function finish({ home, key, state, since, at: reported, outcome = null, pane }, listed) {
     const before = data.seen[key];
     const done = state === 'done';
-    const mark = markOf(key, since ?? reported, outcome);
-    if (again && (done ? data.put?.includes(mark) || at(home).notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
+    const mark = markOf(key, since ?? reported);
+    const { notes } = at(home);
+    const unsure = done && outcome && outcome !== 'superseded' && (again || before?.done) && notes.find((note) => !note.outcome && !note.counted && marksOf(note).includes(mark));
+    if (unsure) { // a list told that it ended, and now it is known how
+      const left = without(unsure, new Set([mark]));
+      notes.splice(notes.indexOf(unsure), 1, ...(left ? [{ ...left, ...numbered({}) }] : []));
+      write(at(home), outcome, reported, pane, mark);
+      happen(data, { type: 'work.known', bot: at(home).id, outcome, at: reported });
+      return;
+    }
+    if (again && (done ? data.put?.includes(mark) || notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
     const isNew = before
       ? !before.done || (since !== null && since > before.at + SLACK)
       : !listed && since !== null && reported - since < FRESH;
@@ -240,9 +259,10 @@ export function createVillage(data = emptyVillage()) {
   // From a village of an earlier version.
   function complete() {
     for (const { id, notes } of data.residents) for (const [i, note] of notes.entries()) {
+      if (note.works) continue;
       const one = note.n ? note : numbered(note);
-      if (note.works || (note.n && note.count > 1)) continue;
-      notes[i] = one.works || one.count > 1 ? one : { ...one, works: [[markOf(id, one.n, one.at, one.outcome), one.at, ...(one.pane ? [one.pane] : [])]] };
+      const works = Array.from({ length: Math.min(one.count ?? 1, WORKS) }, (_, k) => [markOf(id, one.n, one.at, one.outcome, k), k ? one.at : one.from ?? one.at, ...(one.pane ? [one.pane] : [])]);
+      notes[i] = { ...one, works };
     }
     settle();
   }
@@ -465,7 +485,8 @@ export function createVillage(data = emptyVillage()) {
         const resident = who(id);
         if (!resident) continue;
         const taken = new Set(resident.notes.map(({ n }) => n));
-        for (const note of notes) if (!resident.notes.some((other) => isSame(other, note))) resident.notes.push({ ...(taken.has(note.n) ? { ...note, ...numbered({}) } : note), counted: true });
+        const marks = new Set(resident.notes.flatMap(marksOf));
+        for (const note of notes.map((one) => (isWhole(one) ? without(one, marks) : one)).filter(Boolean)) if (!resident.notes.some((other) => isSame(other, note))) resident.notes.push({ ...(taken.has(note.n) ? { ...note, ...numbered({}) } : note), counted: true });
         resident.notes.sort((a, b) => a.at - b.at);
         while (resident.notes.length > SILL) crowd(resident);
       }
@@ -478,6 +499,8 @@ export function createVillage(data = emptyVillage()) {
       Object.assign(data, theirs);
       complete();
     },
+    // Somebody who was removed while a work of it ended that nobody has read about. Then it is said once more that it is gone.
+    recall(person) { if (!at(person.home)) data.residents.push({ ...person, id: who(person.id) ? `r${data.next++}` : person.id, notes: [] }); },
     // Makes changes that may have been made there already.
     repeat(change) {
       again = true;
@@ -487,7 +510,8 @@ export function createVillage(data = emptyVillage()) {
     dogGivesBack(list = data.taken?.notes ?? []) {
       this.giveBack(list);
       const back = list.flatMap(([, notes]) => notes);
-      const left = (data.taken?.notes ?? []).map(([id, notes, ...who]) => [id, notes.filter((note) => !back.some((other) => isSame(note, other))), ...who]).filter(([, notes]) => notes.length);
+      const marks = new Set(back.flatMap(marksOf));
+      const left = (data.taken?.notes ?? []).map(([id, notes, ...who]) => [id, notes.map((note) => (isWhole(note) ? without(note, marks) : back.some((other) => isSame(note, other)) ? null : note)).filter(Boolean), ...who]).filter(([, notes]) => notes.length);
       if (left.length) data.taken.notes = left; else delete data.taken;
     },
     // What the dog took last: [{ id, name, look, n }], and whether that was today.
