@@ -1,7 +1,6 @@
 import { check } from './browser.mjs';
 import { createVillage } from '../panel/village.mjs';
 import { plan } from '../panel/rules.mjs';
-import { openStore } from '../panel/store.mjs';
 
 const MIN = 60000;
 const event = (state, since, more = {}) => ({ home: 'a', key: 'k', state, since, at: since + 500, ...more });
@@ -99,21 +98,6 @@ export default (test, openPage) => {
     check(village.bots().length === 0 && village.data.cleared === 1, '치운 뒤에도 빈 창문이 남습니다');
   });
 
-  test('저장은 차례로 하고, 읽을 수 없는 새 버전의 동네는 덮어쓰지 않는다', async () => {
-    const written = [];
-    const store = await openStore({ get: async () => null, set: async (_, value) => { await new Promise((r) => setTimeout(r, written.length ? 1 : 20)); written.push(value.cleared); } });
-    const first = store.save({ version: 1, cleared: 1 });
-    store.save({ version: 1, cleared: 2 });
-    store.save({ version: 1, cleared: 3 });
-    await first;
-    check(written.join() === '1,3', `저장 순서가 ${written}입니다`);
-    await store.save({ version: 1, cleared: 3 });
-    check(written.length === 2, '바뀐 것이 없는데 저장합니다');
-    let refused = false;
-    await openStore({ get: async () => ({ version: 2 }) }).catch(() => { refused = true; });
-    check(refused, '새 버전의 동네를 그대로 엽니다');
-  });
-
   test('끝난 일은 쪽지 탭에 봇마다 한 장으로 모이고, 치우면 동네가 자라며, 닫았다 열어도 그대로다', async () => {
     const page = await openPage('demo/index.html', { still: true });
     const finish = (i, outcome) => page.evaluate(`fake.agent({ home: 'home-${i}', key: 'agent-${i}', pane: 'done-${i}', state: 'work', since: Date.now(), at: Date.now() });
@@ -137,16 +121,18 @@ export default (test, openPage) => {
     check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-5 null', '어느 대화인지 모르는 쪽지가 다른 대화를 엽니다');
     await page.press('[data-note="r6"] .keep');
     await page.shot('notes-350');
-    const cleared = `JSON.parse(localStorage.getItem('village')).cleared`;
+    const cleared = `import('/panel/store.mjs').then(async ({ openStore }) => (await openStore({ get: (key) => JSON.parse(localStorage.getItem(key)) })).data.cleared)`;
     await page.evaluate(`document.querySelector('[data-note="r2"] .keep').focus()`);
     await page.press('[data-note="r2"] .keep');
-    check(!(await order()).includes('r2') && await page.evaluate(cleared) === 2, '치운 쪽지가 남거나 저장되지 않습니다');
+    await page.until(`${cleared}.then((n) => n === 2)`, '치운 쪽지가 저장되지 않습니다');
+    check(!(await order()).includes('r2'), '치운 쪽지가 남거나 저장되지 않습니다');
     check(await page.evaluate(`!!document.activeElement.closest('.done')`), '치운 뒤 초점이 다음 쪽지에 있지 않습니다');
     await finish(0, '"done"');
     check(/^2번 끝남\d+:\d\d~\d+:\d\d›$/.test(await page.text('[data-note="r1"] .line')), `묶은 쪽지에 ${await page.text('[data-note="r1"] .line')}`);
     await finish(4, '"done"');
     await page.press('.list > .wide');
-    check(await order() === 'r4' && await page.evaluate(cleared) === 4, `잘 끝난 일만 치우지 않습니다: ${await order()}`);
+    await page.until(`${cleared}.then((n) => n === 4)`, '잘 끝난 일의 수가 저장되지 않습니다');
+    check(await order() === 'r4', `잘 끝난 일만 치우지 않습니다: ${await order()}`);
     await page.press('.goal');
     check(await page.evaluate(`document.querySelector('[data-tab="town"]').getAttribute('aria-current')`) === 'page' && await page.evaluate(`document.querySelectorAll('.lot').length`) === 1, '동네로 가지 않거나 자란 곳이 없습니다');
     await page.press('.lot');

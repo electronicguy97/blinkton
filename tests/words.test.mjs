@@ -90,7 +90,7 @@ export default (test, openPage) => {
     const says = () => page.text('[data-tab="setup"]');
     check(await says() === 'Setup' && await page.evaluate('document.documentElement.lang') === 'en', '처음에 영어가 아닙니다');
     await page.evaluate(`for (const state of ['work', 'done']) fake.agent({ home: 'home-0', key: 'k', state, outcome: 'done', since: Date.now(), at: Date.now() })`);
-    const saved = () => page.evaluate(`localStorage.getItem('village')`);
+    const saved = async () => JSON.stringify(await page.town());
     const before = await saved();
     check(!HANGUL.test(before.replace(/"name":"[^"]*"/g, '')), '저장 자료에 화면의 글이 있습니다');
     await page.noSideScroll('처음 연 골목');

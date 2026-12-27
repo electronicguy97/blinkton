@@ -227,7 +227,7 @@ export default (test, openPage) => {
     window.letters = store('letters') ?? [];
     window.orca = {
       on(event, handler) { on[event] = handler; },
-      storage: { get: async (key) => store(key), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)) },
+      storage: { get: async (key) => store(key), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key) },
       host: { call: async () => ({ agents: [] }) },
       plugin: { async request(name, input) {
         asked.push(name + (input ? ' ' + input.home : ''));
@@ -340,7 +340,7 @@ export default (test, openPage) => {
 
   test('새 봇만 SOUL로 모습을 정하고, 있던 모습은 그대로 두며, 다시 만들기를 누를 때만 바꾼다', async () => {
     const page = await openPage('panel/index.html', { width: 219, still: true, before: STAND_IN(`window.guides = store('guides') ?? { 'folder:1': { role: 'cook', mood: 'happy', guide: true }, 'folder:2': { role: 'music', mood: 'none', guide: true } };`) });
-    const looks = () => page.evaluate(`Object.fromEntries(JSON.parse(localStorage.getItem('village')).residents.map((r) => [r.name, r.look]))`);
+    const looks = () => page.evaluate(`town().then((v) => Object.fromEntries(v.residents.map((r) => [r.name, r.look])))`);
     await page.until(`document.querySelectorAll('.home').length === 3`, '봇의 창문이 저절로 생기지 않습니다');
     const first = await looks();
     check(first['대장'].role === 'cook' && first['별이'].role === 'music' && first['망치'].role === 'none', '지침서의 하는 일이 모습에 없습니다');
@@ -370,24 +370,24 @@ export default (test, openPage) => {
   test('새 봇을 바로 열어 보아도, 지침서가 나중에 생겨도 SOUL로 모습을 정하고, 보기만 한 프로젝트에는 창문이 없다', async () => {
     const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`window.guides = {}; window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; };
       window.see = (home, displayName) => on['workspace.changed']({ context: { workspaceId: home, displayName, terminals: [] } });`) });
-    const look = (name) => page.evaluate(`JSON.parse(localStorage.getItem('village')).residents.find((r) => r.name === '${name}')?.look.role ?? null`);
+    const look = (name) => page.evaluate(`town().then((v) => v.residents.find((r) => r.name === '${name}')?.look.role ?? null)`);
     await page.until(`document.querySelectorAll('.home').length === 3`, '창문이 없습니다');
     await page.evaluate(`guides['folder:4'] = { role: 'cook', mood: 'none', guide: true }, places.push({ home: 'folder:4', name: '새봇', bot: true, here: true }, { home: 'folder:5', name: '늦봇', bot: true, here: true }), see('folder:4', '새봇'); for (let i = 0; i < 8; i += 1) see('folder:5', '늦봇')`);
     await page.until(`document.querySelectorAll('.home').length === 5`, '새 봇의 창문이 없습니다');
     check(await look('새봇') === 'cook', '바로 열어 본 새 봇에 SOUL이 닿지 않습니다');
     check(await look('늦봇') === 'none', '지침서가 없는데 하는 일이 있습니다');
     await page.evaluate(`guides['folder:5'] = { role: 'music', mood: 'none', guide: true }, minutes.forEach((job) => job())`);
-    await page.until(`JSON.parse(localStorage.getItem('village')).residents.find((r) => r.name === '늦봇').look.role === 'music'`, '나중에 생긴 지침서를 읽지 않습니다');
+    await page.until(`townStore().then(({ data }) => data.residents.find((r) => r.name === '늦봇').look.role === 'music')`, '나중에 생긴 지침서를 읽지 않습니다');
     await page.evaluate(`orca.host.call = async () => ({ agents: [{ sessionId: 'old', agent: 'claude', state: 'done', stateStartedAt: 1 }] }), see('wt:1', '작업')`);
     await sleep(300);
     check(await page.evaluate(`document.querySelectorAll('.home').length`) === 5, '보기만 한 프로젝트에 창문이 생깁니다');
     await page.evaluate(`guides = {}`);
-    const before = await page.evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('village')).residents.map((r) => [r.look, r.chosen]))`);
+    const before = await page.evaluate(`town().then((v) => JSON.stringify(v.residents.map((r) => [r.look, r.chosen])))`);
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
     await page.press('[data-remake]');
     await page.until(`document.querySelector('.toast').textContent === 'SOUL.md를 찾지 못해 모습을 그대로 두었습니다.'`, '지침서가 없는 것을 알리지 않습니다');
-    check(await page.evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('village')).residents.map((r) => [r.look, r.chosen]))`) === before, '지침서가 없는데 모습을 바꿉니다');
+    check(await page.evaluate(`town().then((v) => JSON.stringify(v.residents.map((r) => [r.look, r.chosen])))`) === before, '지침서가 없는데 모습을 바꿉니다');
     return page;
   });
 
@@ -480,7 +480,7 @@ export default (test, openPage) => {
     const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`window.places = [{ home: 'wt:1', name: 'main', bot: false, here: true }, { home: 'wt:2', name: 'main', bot: false, here: true }, { home: 'wt:3', name: 'idle', bot: false, here: false }];
       orca.host.call = async (method, { workspaceId }) => ({ agents: [{ sessionId: workspaceId, agent: workspaceId === 'wt:1' ? 'claude' : 'codex', state: 'working', stateStartedAt: 1 }] });`) });
     await page.until(`document.querySelectorAll('.home.is-work').length === 2`, '일하는 에이전트가 보이지 않습니다');
-    const [a, b] = await page.evaluate(`JSON.parse(localStorage.getItem('village')).residents.map((r) => r.look)`);
+    const [a, b] = await page.evaluate(`town().then((v) => v.residents.map((r) => r.look))`);
     check(await names(page) === 'main,main' && JSON.stringify(a) !== JSON.stringify(b), '이름이 다르거나 모습이 같습니다');
     check(await page.evaluate(`!asked.some((name) => name.startsWith('traits'))`), '프로젝트의 지침서를 읽습니다');
     await page.press('[data-tab="setup"]');
@@ -491,7 +491,7 @@ export default (test, openPage) => {
 
   test('맡긴 일이 건너가고 답이 돌아오며, 함께 끝낸 쪽지를 치우면 이어진 채 남는다', async () => {
     const page = await openPage('panel/index.html', { width: 350, still: true, before: STAND_IN() });
-    await page.until(`JSON.parse(localStorage.getItem('village')).heard === 0`, '오간 쪽지를 묻지 않습니다', 5000);
+    await page.until(`townStore().then(({ data }) => data.heard === 0)`, '오간 쪽지를 묻지 않습니다', 5000);
     const send = (n, from, to, kind, of) => page.evaluate(`letters.push({ n: ${n}, id: 'm${n}', from: 'folder:${from}', to: 'folder:${to}', kind: '${kind}', at: Date.now(), of: 'm${of}' }), localStorage.setItem('letters', JSON.stringify(letters))`);
     await send(1, 1, 2, 'ask');
     await page.evaluate(`tell('folder:2', 'working')`);
@@ -505,7 +505,7 @@ export default (test, openPage) => {
     await page.press('[data-note="r2"] .line');
     check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'folder:2 pane-folder:2', '쪽지의 대화가 열리지 않습니다');
     await page.press('[data-note="r2"] .keep');
-    const ties = () => page.evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('village')).ties)`);
+    const ties = () => page.evaluate(`town().then((v) => JSON.stringify(v.ties))`);
     check(await ties() === '{"r1 r2":1}', `이어진 집이 ${await ties()}`);
     await page.go('panel/index.html');
     await page.until(`asked.includes('letters')`, '다시 읽지 않습니다', 5000);

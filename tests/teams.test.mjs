@@ -2,7 +2,7 @@ import { check } from './browser.mjs';
 import { bulbs, layout } from '../panel/art/street.mjs';
 
 const VILLAGE = (more) => `if (!sessionStorage.seeded) { sessionStorage.seeded = 1; localStorage.setItem('village', JSON.stringify(${JSON.stringify({ version: 1, next: 1, residents: [], seen: {}, cleared: 0, ...more })})); }`;
-const join = (page, teams) => page.evaluate(`(() => { const v = JSON.parse(localStorage.getItem('village')); for (const [id, team] of Object.entries(${JSON.stringify(teams)})) v.residents.find((r) => r.id === id).team = team; localStorage.setItem('village', JSON.stringify(v)); })()`);
+const join = (page, teams) => page.evaluate(`(async () => { await town(); const s = await townStore(); const v = s.data; for (const [id, team] of Object.entries(${JSON.stringify(teams)})) v.residents.find((r) => r.id === id).team = team; await s.save(v); })()`);
 
 export default (test, openPage) => {
   test('어떤 팀과 폭이든 모든 봇이 집에 한 번씩 살고, 겹치거나 폭을 벗어나지 않는다', () => {
@@ -54,7 +54,7 @@ export default (test, openPage) => {
     const page = await openPage('demo/index.html?bots=5', { width: 350, still: true, before: VILLAGE({}) });
     const street = () => page.evaluate(`document.querySelector('.street canvas').toDataURL()`);
     const seed = async (ties, teams) => {
-      await page.evaluate(`(() => { const v = JSON.parse(localStorage.getItem('village')); v.ties = ${JSON.stringify(ties)}; for (const r of v.residents) r.team = ${JSON.stringify(teams)}[r.id]; localStorage.setItem('village', JSON.stringify(v)); })()`);
+      await page.evaluate(`(async () => { await town(); const s = await townStore(); const v = s.data; v.ties = ${JSON.stringify(ties)}; for (const r of v.residents) r.team = ${JSON.stringify(teams)}[r.id]; await s.save(v); })()`);
       await page.go('demo/index.html?bots=5');
       return street();
     };
@@ -65,7 +65,7 @@ export default (test, openPage) => {
     await page.shot('bulbs-350');
     check(await seed({ 'r1 r4': 3 }, team) === none, '다른 팀과 한 일로 전구가 켜집니다');
     await seed({ 'r1 r2': 3 }, { ...team, r2: 'none' });
-    check(await page.evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('village')).ties)`) === '{"r1 r2":3}', '갈라졌을 때 모은 것을 버렸습니다');
+    check(await page.evaluate(`town().then((v) => JSON.stringify(v.ties))`) === '{"r1 r2":3}', '갈라졌을 때 모은 것을 버렸습니다');
     check(await seed({ 'r1 r2': 3 }, team) === some, '다시 한 팀이 되어도 전구가 돌아오지 않습니다');
     const full = bulbs(3 * 32 + 4).all;
     check(await seed({ 'r1 r2': full }, team) === await seed({ 'r1 r2': full + 40 }, team), '처마가 찬 뒤에도 그림이 바뀝니다');

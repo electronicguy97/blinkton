@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { posix } from 'node:path';
+import { migrate } from '../panel/migrate.mjs';
+import { openStore } from '../panel/store.mjs';
+
+// Load the release, including its imports, without a second checkout.
+const modules = new Map();
+function release(file) {
+  if (modules.has(file)) return modules.get(file);
+  const code = execFileSync('git', ['show', `v0.1.0:${file}`], { encoding: 'utf8', windowsHide: true, cwd: new URL('..', import.meta.url) });
+  const source = code.replace(/from '(\.\/.+?\.mjs)'/g, (_, name) => `from '${release(posix.join(posix.dirname(file), name))}'`);
+  modules.set(file, 'data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+  return modules.get(file);
+}
+const old = await import(release('panel/store.mjs'));
+const { createVillage } = await import(release('panel/village.mjs'));
+
+function town(bots, days = 1) {
+  const village = createVillage();
+  for (let i = 0; i < bots; i += 1) village.place({ home: 'home-' + i, name: '봇 ' + i, bot: true });
+  for (let work = 0; work < days * 3; work += 1) {
+    const at = Date.UTC(2026, 0, 1) + work * 8 * 3600000;
+    for (let i = 0; i < bots; i += 1) {
+      const key = `session-${i}-${work}`.padEnd(36, 'a');
+      village.agent({ home: 'home-' + i, key, pane: `structured-agent-session-${key}:${key}`, state: 'done', at, since: at, outcome: work % 2 ? 'done' : 'failed' });
+    }
+  }
+  if (bots) {
+    village.join('r1', 'new');
+    village.rename('t1', '별');
+  }
+  if (bots > 1) village.letters([{ n: 1, from: 'home-0', to: 'home-1', kind: 'ask', at: 1000 }], 1000);
+  return JSON.parse(JSON.stringify(village.data));
+}
+
+// Same accounting as Orca 1.4.321.
+function size(value) {
+  if (value == null || typeof value === 'boolean') return 1;
+  if (typeof value === 'number') return 8;
+  if (typeof value === 'string') return Buffer.byteLength(value);
+  if (Array.isArray(value)) return value.reduce((n, item) => n + size(item), 8);
+  return Object.entries(value).reduce((n, [k, v]) => n + k.length + size(v), 8);
+}
+
+function memory(seed = {}, stop = 0, after = false) {
+  const values = structuredClone(seed);
+  const changes = [];
+  const calls = [];
+  function change(key, value) {
+    assert.ok(key.startsWith('v2.'));
+    calls.push(key);
+    changes.push(key);
+    if (!after && changes.length === stop) throw new Error('cut');
+    if (value === undefined) delete values[key];
+    else {
+      assert.ok(size(value) <= 49152 && Buffer.byteLength(JSON.stringify(value)) <= 49152);
+      values[key] = structuredClone(value);
+    }
+    if (after && changes.length === stop) throw new Error('cut');
+  }
+  return {
+    values, changes, calls,
+    async get(key) { calls.push(key); return structuredClone(values[key]); },
+    async set(key, value) { change(key, value); },
+    async delete(key) { change(key); },
+  };
+}
+
+const read = async (storage) => (await openStore(storage)).data;
+
+export default (test) => {
+  for (const n of [0, 1, 40]) test(`0.1.0의 봇 ${n}개를 옮겨도 두 판 모두 다시 열린다`, async () => {
+    const village = town(n, n === 40 ? 30 : 1);
+    village.moved = ['r1'];
+    village.runsCounted = { moved: [3] };
+    if (n) {
+      const one = village.residents[0];
+      one.moved = { runsCounted: 4 };
+      one.look.runsCounted = 5;
+      one.notes[0].moved = { runsCounted: 6 };
+      village.teams.t1.moved = true;
+    }
+    const storage = memory({ language: 'ko', sky: 'now' });
+    await (await old.openStore({ get: storage.get, set: (k, v) => { storage.values[k] = v; } })).save(village);
+    const expected = { ...village, version: 2 };
+    assert.deepEqual(await read(storage), expected);
+    assert.equal(storage.changes.at(-1), 'v2.head');
+    if (n === 40) assert.ok(storage.values['v2.head'].pages.notes.length > 1);
+    const again = await openStore(storage);
+    assert.deepEqual(again.data, expected);
+    storage.changes.length = 0;
+    await again.save(again.data);
+    assert.deepEqual(storage.changes, []);
+    assert.deepEqual((await old.openStore(storage)).data, village);
+    storage.values.village.cleared += 1;
+    assert.deepEqual(await read(storage), expected);
+  });
+
+  test('한 봇의 쪽지와 새 칸, 기록도 나누고 끝의 한 쪽만 바뀌면 그 쪽만 쓴다', async () => {
+    const village = town(1);
+    const text = '🌙가"\\'.repeat(15000);
+    village.places = { beds: text };
+    village.residents[0].notes[0].moved = text;
+    village.links = [text];
+    const storage = memory({ village });
+    const store = await openStore(storage);
+    const { pages } = storage.values['v2.head'];
+    for (const part of ['town', 'notes', 'log']) assert.ok(pages[part].length > 1);
+    assert.deepEqual(await read(storage), { ...village, version: 2 });
+    storage.changes.length = 0;
+    store.data.residents[0].notes.push({ at: 8 });
+    await store.save(store.data);
+    const changed = storage.changes.filter((k) => !['v2.previous', 'v2.head'].includes(k));
+    assert.deepEqual(changed, [`v2.notes.${pages.notes.length - 1}.2`]);
+    assert.deepEqual(await read(storage), store.data);
+  });
+
+  test('빠진 칸은 채우고 같은 봇 번호를 또 쓰지 않는다', async () => {
+    const saved = Object.freeze({ version: 1, residents: [{ id: 'r7', notes: [] }] });
+    assert.deepEqual(migrate(saved), { ...saved, version: 2, next: 8, cleared: 0, seen: {} });
+    assert.deepEqual(await read(memory({ village: { version: 1 } })), { version: 2, next: 1, cleared: 0, seen: {}, residents: [] });
+  });
+
+  test('형이 틀리거나 더 새 판이면 아무것도 쓰지 않는다', async () => {
+    for (const bad of [{ residents: {} }, { seen: [] }, { seen: null }, { next: '1' }, { cleared: -1 }, { version: 3 }, { version: 2 }]) {
+      const storage = memory({ village: { version: 1, ...bad } });
+      await assert.rejects(openStore(storage));
+      assert.deepEqual(storage.changes, []);
+    }
+    const storage = memory({ village: town(1) });
+    await openStore(storage);
+    storage.values['v2.head'].version = 3;
+    storage.changes.length = 0;
+    await assert.rejects(openStore(storage), /version 3/);
+    assert.deepEqual(storage.changes, []);
+  });
+
+  test('처음 옮길 때 쓰기마다 끊기거나 실패해도 원본과 다시 연 마을이 온전하다', async () => {
+    const seed = { village: town(2) };
+    const full = memory(seed);
+    const expected = await read(full);
+    for (let i = 1; i <= full.changes.length; i += 1) for (const after of [false, true]) {
+      const storage = memory(seed, i, after);
+      await assert.rejects(openStore(storage), /cut/);
+      assert.deepEqual(await read(memory(storage.values)), expected);
+      assert.deepEqual((await old.openStore(storage)).data, seed.village);
+    }
+  });
+
+  test('쓰기와 지우기마다 끊기거나 실패해도 앞뒤 마을 중 하나만 열린다', async () => {
+    const seed = memory({ village: town(2) });
+    const change = (n) => {
+      const village = town(2);
+      village.cleared = n;
+      village.residents[0].notes.push({ at: n });
+      village.seen.extra = { at: n };
+      return { ...village, version: 2 };
+    };
+    const before = change(1);
+    const after = change(2);
+    await (await openStore(seed)).save(before);
+    const full = memory(seed.values);
+    await (await openStore(full)).save(after);
+    const at = full.changes.indexOf('v2.head') + 1;
+    assert.ok(at > 1 && at < full.changes.length);
+    assert.deepEqual(await read(full), after);
+    for (const key of full.changes.slice(at)) assert.ok(!(key in full.values));
+    for (let i = 1; i <= full.changes.length; i += 1) for (const cut of [false, true]) {
+      const storage = memory(seed.values, i, cut);
+      await assert.rejects((await openStore(storage)).save(after), /cut/);
+      assert.deepEqual(await read(memory(storage.values)), i > at || (i === at && cut) ? after : before);
+    }
+    for (const key of ['v2.head', 'v2.notes.0.3']) {
+      const broken = memory(full.values);
+      broken.values[key] = key === 'v2.head' ? { ...broken.values[key], check: -1 } : '[]';
+      assert.deepEqual(await read(broken), before);
+      broken.values['v2.previous'] = {};
+      await assert.rejects(openStore(broken), /unreadable/);
+      assert.deepEqual(broken.changes, []);
+    }
+  });
+
+  test('지우다 실패하면 다음 저장에서 남은 옛 쪽만 지운다', async () => {
+    const storage = memory({ village: town(1) });
+    const one = await openStore(storage);
+    await one.save({ ...one.data, cleared: 1 });
+    const two = await openStore(storage);
+    const next = { ...two.data, cleared: 2 };
+    const remove = storage.delete;
+    storage.delete = () => { throw new Error('full'); };
+    await assert.rejects(two.save(next), /full/);
+    storage.changes.length = 0;
+    storage.delete = remove;
+    await two.save(next);
+    assert.deepEqual(storage.changes, ['v2.town.0.1']);
+    assert.deepEqual(await read(storage), next);
+  });
+
+  test('쓰다 깨진 쪽은 공개하지 않고 깨진 머리에서는 앞 마을로 돌아간다', async () => {
+    const seed = memory({ village: town(1) });
+    const before = await read(seed);
+    for (const name of ['v2.town.0.2', 'v2.head']) {
+      const storage = memory(seed.values);
+      const store = await openStore(storage);
+      const set = storage.set;
+      storage.set = (k, v) => set(k, k === name ? 'broken' : v);
+      await assert.rejects(store.save({ ...before, cleared: 1 }), /incomplete/);
+      if (name !== 'v2.head') assert.ok(!storage.changes.includes('v2.head'));
+      assert.deepEqual(await read(storage), before);
+    }
+  });
+
+  test('머리의 JSON이 깨지면 앞 판을 읽고, 읽기 자체가 실패하면 되돌리지 않는다', async () => {
+    const storage = memory({ village: town(1) });
+    const store = await openStore(storage);
+    await store.save({ ...store.data, cleared: 7 });
+    const get = storage.get;
+    storage.changes.length = 0;
+    storage.get = (key) => key === 'v2.head' ? JSON.parse('{') : get(key);
+    assert.deepEqual(await read(storage), store.data);
+    storage.get = (key) => key === 'v2.head' ? Promise.reject(new Error('timeout')) : get(key);
+    await assert.rejects(openStore(storage), /timeout/);
+    assert.deepEqual(storage.changes, []);
+  });
+
+  test('앞선 저장이 막혀도 성공이라 하지 않고 다음 저장에서 다시 쓴다', async () => {
+    const storage = memory({}, 1);
+    const store = await openStore(storage);
+    const first = store.save(store.data);
+    const same = store.save(store.data);
+    store.data.cleared = 2;
+    const second = store.save(store.data);
+    await Promise.all([assert.rejects(first, /cut/), assert.rejects(same, /cut/)]);
+    await second;
+    assert.deepEqual(await read(storage), store.data);
+  });
+
+  test('몰아친 저장은 첫 것과 마지막 것만 쓰고 실제로 쓸 때까지 기다린다', async () => {
+    const storage = memory();
+    const store = await openStore(storage);
+    const saved = [];
+    const times = [];
+    const set = storage.set;
+    storage.set = async (k, v) => {
+      if (k.startsWith('v2.town.')) {
+        times.push(performance.now());
+        saved.push(JSON.parse(v).cleared);
+      }
+      await set(k, v);
+    };
+    const waiting = [];
+    for (let n = 1; n <= 500; n += 1) {
+      store.data.cleared = n;
+      waiting.push(store.save(store.data).then(() => assert.equal(storage.values['v2.head'].revision, n === 1 ? 1 : 2)));
+    }
+    store.data.cleared = 501;
+    assert.deepEqual(saved, [1]);
+    await Promise.all(waiting);
+    assert.deepEqual(saved, [1, 500]);
+    assert.ok(times[1] - times[0] >= 990);
+    assert.equal(storage.calls.length, 17);
+    assert.equal((await read(storage)).cleared, 500);
+  });
+};

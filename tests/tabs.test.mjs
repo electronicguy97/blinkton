@@ -110,6 +110,7 @@ export default (test, openPage) => {
     await page.press('.notice button');
     check((await page.text('.notice p')).startsWith('망치 → 대장네 이사'), '다음 소식이 나오지 않습니다');
     await page.press('.notice button');
+    await page.town();
     await page.go('demo/index.html');
     check(await page.evaluate(`!document.querySelector('.notice')`), '확인한 소식이 다시 나옵니다');
     return page;

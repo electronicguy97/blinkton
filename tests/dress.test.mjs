@@ -3,7 +3,7 @@ import { createVillage } from '../panel/village.mjs';
 import { pickAmong } from '../panel/art/pick.mjs';
 import { cardOf, lookOn } from '../panel/card.mjs';
 
-const saved = (page) => page.evaluate(`localStorage.getItem('village')`);
+const saved = async (page) => JSON.stringify(await page.town());
 const lookOf = async (page, name) => JSON.parse(await saved(page)).residents.find((r) => r.name === name)?.look;
 
 export default (test, openPage) => {
@@ -108,7 +108,6 @@ export default (test, openPage) => {
     await page.press('.part .turn:last-child');
     await page.press('.back');
     await page.evaluate(`fake.agent({ home: 'home-1', key: 'agent-1', state: 'wait', since: Date.now(), at: Date.now() })`);
-    await page.until(`JSON.parse(localStorage.getItem('village')).days`, '저장하지 않습니다');
     check(JSON.stringify(await lookOf(page, '대장')) === worn, '취소한 모습이 저장됩니다');
     return page;
   });

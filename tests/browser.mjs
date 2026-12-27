@@ -46,6 +46,16 @@ export async function openBrowser(baseUrl, shotDir) {
     return new Promise((resolve, reject) => waiting.set(id, { resolve, reject }));
   };
 
+  // The village as it is saved. The panel saves a moment after things change, so this waits until it has stopped saving.
+  const TOWN = `window.townStore = async () => (await import('/panel/store.mjs')).openStore({ get: async (key) => JSON.parse(localStorage.getItem(key)), set: async (key, value) => localStorage.setItem(key, JSON.stringify(value)), delete: async (key) => localStorage.removeItem(key) });
+    window.town = async () => {
+      for (let last = localStorage['v2.head'], since = Date.now(); Date.now() - since < 1150;) {
+        await new Promise((done) => { (window.realTimeout ?? setTimeout)(done, 40); });
+        if (localStorage['v2.head'] !== last) { last = localStorage['v2.head']; since = Date.now(); }
+      }
+      return (await townStore()).data;
+    };`;
+
   async function openPage(file = 'demo/index.html', { width = 350, height = 800, still = false, before = '', language = 'ko' } = {}) {
     const { browserContextId } = await send('Target.createBrowserContext');
     const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
@@ -69,6 +79,7 @@ export async function openBrowser(baseUrl, shotDir) {
       cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false }),
       ...(still ? [cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })] : [])]);
     if (language) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: `try { localStorage.language ??= '"${language}"'; } catch { /* about:blank keeps nothing */ }` });
+    await cdp('Page.addScriptToEvaluateOnNewDocument', { source: TOWN });
     if (before) await cdp('Page.addScriptToEvaluateOnNewDocument', { source: before });
 
     async function evaluate(expression) {
@@ -78,6 +89,7 @@ export async function openBrowser(baseUrl, shotDir) {
     }
     const page = {
       problems, cdp, evaluate,
+      town: () => evaluate('town()'),
       async go(where) {
         const load = new Promise((resolve) => { loaded = resolve; });
         await cdp('Page.navigate', { url: `${baseUrl}/${where}` });
