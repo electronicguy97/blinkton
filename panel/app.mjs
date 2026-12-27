@@ -37,7 +37,7 @@ export async function startApp(root, source, bridge) {
   const isSeen = () => root.clientWidth > 0 && !document.hidden;
   let first = !chosen; // until a language is chosen
   let sky = await storage.get('sky') === 'fast' ? 'fast' : 'now';
-  const store = await openStore(storage, undefined, () => (isSeen() ? 1000 : 5000)); // the panel that is seen hears the same
+  const store = await openStore(storage, undefined, () => (isSeen() ? 1800 : 5000)); // the panel that is seen hears the same
   const village = logged(createVillage(store.data));
   const settings = keeper(storage, () => draw());
   let unkept = false; // whether the town could not be saved. The next change tries again.

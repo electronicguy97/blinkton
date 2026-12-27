@@ -185,8 +185,8 @@ async function write(storage, last, parts, retired, jump, before) {
 }
 
 // jump: a panel can be open in two places. Revisions that jump by chance keep one from writing into the pages of the other.
-// rest: ms between two saves.
-export async function openStore(bridge, jump = () => Math.floor(Math.random() * 1e6), rest = () => 1000) {
+// rest: ms between two saves. A save takes about 17 calls, so with less than this many in a row would have to wait for long.
+export async function openStore(bridge, jump = () => Math.floor(Math.random() * 1e6), rest = () => 1800) {
   const storage = paced(bridge);
   const retired = new Set();
   let last = await load(storage);
@@ -239,16 +239,17 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         await new Promise((done) => setTimeout(done, 80 + Math.random() * 200));
         if (!await isHead(storage, last.head)) throw RACED;
         done();
-        return;
+        return true; // both heads are the ones written here
       } catch (error) {
         if (error !== RACED || tries === 1) throw error;
         last = null;
       }
     }
   }
-  async function sweep() {
+  // heads: both, when they were looked at just now.
+  async function sweep(heads) {
     if (!retired.size) return;
-    const used = new Set([await getHead(storage, HEAD), await getHead(storage, BACK)].filter(valid).flatMap(keys));
+    const used = new Set((heads ?? [await getHead(storage, HEAD), await getHead(storage, BACK)]).filter(valid).flatMap(keys));
     for (const name of retired) {
       if (!used.has(name)) await storage.delete(name);
       retired.delete(name);
@@ -261,8 +262,8 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       writing = pending;
       pending = null;
       try {
-        await keep(writing);
-        await sweep();
+        const looked = await keep(writing);
+        await sweep(looked && [last.head, last.backup]);
         writing.resolve();
       } catch (error) {
         last = null;

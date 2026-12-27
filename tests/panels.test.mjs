@@ -267,4 +267,19 @@ export default (test) => {
     await b.save();
     assert.deepEqual([refused, (await read(storage)).beds[0].colour, a.village.data.beds], [2, 'red', undefined]);
   });
+
+  test('쉬지 않고 바뀌어도 저장이 3초 넘게 밀리지 않는다', async () => {
+    const [storage, a] = await two();
+    const heads = [performance.now()];
+    const { set } = storage;
+    storage.set = async (key, value) => { await set(key, value); if (key === 'v2.head') heads.push(performance.now()); };
+    for (let n = 1; n <= 80; n += 1) {
+      a.village.agent(work('xy'[n % 2], n));
+      a.save();
+      await new Promise((done) => setTimeout(done, 200));
+    }
+    await a.save();
+    const gaps = heads.slice(1).map((at, i) => at - heads[i]);
+    assert.ok(Math.max(...gaps) < 3000, `저장 사이가 ${gaps.map(Math.round)}`);
+  });
 };

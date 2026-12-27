@@ -240,9 +240,9 @@ export default (test, openPage) => {
     await page.noSideScroll('강아지가 거둔 쪽지');
     await page.shot(`dog-${width}`);
     await page.press('.list > .wide');
+    await page.until(`document.querySelectorAll('.done').length === 3 && !document.querySelector('.toast').hidden`, '돌려받은 뒤 쪽지 탭으로 가지 않습니다');
     town = await page.town();
     check(town.cleared === 4 && town.residents.map(({ notes }) => notes.length).join('') === '321000' && !town.taken, '돌려받지 못합니다');
-    check(await page.evaluate(`document.querySelectorAll('.done').length`) === 3 && await page.evaluate(`document.querySelector('.toast').hidden`) === false, '돌려받은 뒤 쪽지 탭으로 가지 않습니다');
     await page.go('demo/index.html');
     check(!(await page.evaluate(`document.querySelector('.card')`)) && (await page.town()).cleared === 4, '첫날의 카드가 다시 나오거나 돌려받은 쪽지를 또 거둡니다');
     return page;
