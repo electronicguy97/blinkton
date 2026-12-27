@@ -45,7 +45,7 @@ export function guest(ui, id) {
       const likes = ['likes', null, () => el('p', 'soft pad', `${t.likes}: ${t.hints[id]}`)];
       const big = ['big', Boolean(one), () => { const node = el('div', 'big'); node.append(one ? guestPicture(id, 5) : paint(drawOutline(id), ...sizeOf(GUESTS[id]), 5)); return node; }];
       if (!one) return [['top', null, () => top(t.album, ui.back)], big, likes];
-      if (one.new) queueMicrotask(() => ui.on.guestMet(id));
+      if (one.new || one.left) queueMicrotask(() => ui.on.guestMet(id));
       const [year, month, day] = one.day.split('-').map(Number);
       const where = placeName(one.at, state);
       return [

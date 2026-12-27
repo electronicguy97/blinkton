@@ -32,6 +32,17 @@ export const REPLY = ['ooooooooooo', 'owwwwwwwnwo', 'owwwwwwnnwo', 'ownwwwnnwwo'
 // How many Korean letters wide a name is. Four fit a plate, and five when they stand close.
 const broad = (name) => [...name].reduce((sum, letter) => sum + (letter > '\u2e80' ? 1 : 0.6), 0);
 
+// A name that doesn't fit shows how it begins and how it ends: bots of one kind often differ only there.
+function brief(name) {
+  if (broad(name) <= 5) return name;
+  const letters = [...name];
+  let [head, tail] = [0, 0];
+  const text = () => `${letters.slice(0, head).join('')}…${letters.slice(letters.length - tail).join('')}`;
+  while (broad(text()) <= 4.4) if (head <= tail) head += 1; else tail += 1;
+  if (head > tail) head -= 1; else tail -= 1;
+  return text();
+}
+
 const url = (canvas) => `url(${canvas.toDataURL()})`;
 const kept = {}; // hour to its sky, the grass around everything and the lawn of a row of places
 const scene = (hour) => (kept[hour] ??= { sky: url(drawSky(hour)), grass: url(paint(drawGround(hour).slice(0, LOT_W * GRASS * 4), LOT_W, GRASS)), lawn: url(paint(drawGround(hour).slice(0, LOT_W * PLACE_H * 4), LOT_W, PLACE_H)) });
@@ -103,7 +114,8 @@ export function village(ui) {
       const id = target.dataset.guest;
       clearTimeout(watching.get(id));
       watching.delete(id);
-      if (isIntersecting) watching.set(id, setTimeout(() => { if (!document.hidden) ui.on.guestSeen(id); }, 3000));
+      const look = () => watching.set(id, setTimeout(() => { if (document.hidden) look(); else ui.on.guestSeen(id); }, 3000));
+      if (isIntersecting) look();
     }
   }, { root: ui.main, threshold: 1 });
 
@@ -119,10 +131,12 @@ export function village(ui) {
     const edge = ui.main.getBoundingClientRect().bottom - 40;
     const under = ui.main.contains(land) ? [...homes.values()].filter(({ window, talks }) => (!window.classList.contains('is-rest') || talks)
       && !window.classList.contains('is-dim') && window.getBoundingClientRect().top > edge) : [];
-    under.sort((a, b) => a.window.getBoundingClientRect().top - b.window.getBoundingClientRect().top);
+    const waits = under.filter(({ window }) => window.classList.contains('is-wait'));
+    const first = waits.length ? waits : under; // who waits for the owner is no busy bot
+    first.sort((a, b) => a.window.getBoundingClientRect().top - b.window.getBoundingClientRect().top);
     below.hidden = !under.length;
-    below.textContent = t.below(under.length);
-    if (under.length) below.dataset.first = under[0].window.dataset.bot;
+    below.textContent = waits.length ? t.belowWaits(waits.length) : t.below(under.length);
+    if (under.length) below.dataset.first = first[0].window.dataset.bot;
   }
 
   const fits = (bot) => (!filter || bot.status === filter)
@@ -155,9 +169,10 @@ export function village(ui) {
     home.window.setAttribute('aria-label', [out ? t.awayAt(bot.name, placeName(out)) : `${bot.name}, ${t.status[bot.status]}`, t.note[bot.note], ...says].filter(Boolean).join(', '));
     const others = [...new Set(mine.map(({ from, to }) => (from === bot.id ? to : from)))].map((id) => by.get(id));
     home.talks = mine.length > 0;
-    home.plate.textContent = bot.name;
+    home.plate.textContent = brief(bot.name);
     home.plate.classList.toggle('is-tight', broad(bot.name) > 4.6 && broad(bot.name) <= 5);
     // The plate cuts a long name, and the road does not say who writes to whom.
+    home.window.classList.toggle('is-end', Boolean(pointed?.split(' ').includes(bot.id)));
     home.window.title = [bot.name, others.length && t.talksWith(others.map(({ name }) => name).join(', '))].filter(Boolean).join('\n');
     home.knock.hidden = bot.status !== 'wait';
     home.where.hidden = !out;
@@ -418,15 +433,25 @@ export function village(ui) {
 
     const focused = land.contains(document.activeElement) ? document.activeElement : null;
     const where = spots(width);
-    const something = state.news.guests.length || state.news.flowers.length || state.news.lots.length || state.news.asks || state.paper?.fresh;
-    at(squareBoard, ...where.board).setAttribute('aria-label', something ? `${t.board}, ${t.boardNew}` : t.board);
+    const something = state.news.guests.length || state.news.flowers.length || state.news.lots.length || state.news.asks || state.news.paper;
+    // Whoever stands in front takes the presses there, and the rest of what is behind stays free.
+    const { bots: stand } = squareSpots(width);
+    const front = [...out].filter(([id, { place }]) => place === 'square' && by.has(id)).map(([, { seat }]) => stand[seat]);
+    const free = ([x, y, w, h]) => {
+      const from = front.find((one) => one < x + w && one + BOT_W > x);
+      if (from === undefined) return [x, y, w, h];
+      const top = plan.rows[0].pave + PATH - LOW + 1 - BOT_H;
+      if (from <= x) { const cut = Math.min(w, from + BOT_W - x); return w - cut > 12 ? [x + cut, y, w - cut, h] : [x, y, w, top - y]; }
+      return [x, y, w, top - y];
+    };
+    at(squareBoard, ...free(where.board)).setAttribute('aria-label', something ? `${t.board}, ${t.boardNew}` : t.board);
     bird.hidden = !something;
     if (changed('bird', hour)) at(bird, ...PERCH, BIRD_W, BIRD_H).replaceChildren(paint(drawBird(hour), BIRD_W, BIRD_H));
     squareDog.hidden = !state.taken?.today;
     at(squareDog, squareSpots(width).dog, plan.rows[0].pave + 4 - DOG_H, DOG_W, DOG_H).setAttribute('aria-label', t.dogHere);
     if (changed('dog', hour)) squareDog.replaceChildren(paint(drawDog(hour, { kind: 'notes' }), DOG_W, DOG_H));
     at(squareBox, ...where.box).setAttribute('aria-label', t.box);
-    at(squareBed, ...where.bed).setAttribute('aria-label', t.bed);
+    at(squareBed, ...free(where.bed)).setAttribute('aria-label', t.bed);
     const standingThere = updateThings(plan, state);
     let before = bird;
     // In the order they are seen, so the keyboard goes down the road.
@@ -488,7 +513,7 @@ export function village(ui) {
       urgent.setAttribute('aria-label', time ? t.urgentLabel(first.name, time) : `${first.name}, ${t.status.wait}. ${t.openChat}`);
       node.append(urgent);
     }
-    if (many) {
+    if (many && ui.state().asked) { // until everybody was asked nobody knows how many
       const work = button('', t.awake(counts), () => { filter = filter ? '' : 'work'; ui.redraw(); });
       work.dataset.filter = 'work';
       work.setAttribute('aria-pressed', Boolean(filter));
@@ -523,8 +548,8 @@ export function village(ui) {
       const many = here.length > MANY;
       if (!many) wanted = null;
       if (!many || !working) filter = '';
-      if (wanted !== null) blocks.push(['search', null, search]);
-      else if (many || first) blocks.push(['tools', [filter, working, many, first && [first.id, first.name, first.since && minutes(first.since)]], () => tools(working, many, first)]);
+      if (wanted !== null) blocks.push(['search', null, search], ...(first ? [['urgent', [first.id, first.name, first.since && minutes(first.since)], () => { const row = tools(0, false, first); row.classList.add('is-second'); return row; }]] : []));
+      else if (many || first) blocks.push(['tools', [filter, working, many, state.asked, first && [first.id, first.name, first.since && minutes(first.since)]], () => tools(working, many, first)]);
       update(state, here);
       return [...blocks, ['land', null, () => land], ...(here.length ? [] : [['hello', null, () => el('p', 'hello', t.hello)]])];
     },

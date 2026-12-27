@@ -5,7 +5,7 @@
 //   report.gone(home), and report.came() if it wants to know that there is a new home; village.mjs says what each means.
 const STATE = { working: 'work', blocked: 'wait', waiting: 'wait', done: 'done' };
 const OUTCOME = { success: 'done', failure: 'failed', cancellation: 'stopped', interruption: 'stopped', superseded: 'superseded' };
-const LATER = ['rate_limited', 'unavailable', 'timeout']; // no answer yet. After any other error the workspace is gone or closed.
+const LATER = ['rate_limited', 'unavailable', 'timeout']; // no answer yet, and neither is an error without a code. After any other one the workspace is gone or closed.
 const PATIENCE = 5000; // a home that says nothing for so long gave no answer, and the others get their turn
 const EVERY = 60000;
 const UNSEEN = 60 * 60000; // looks while nobody sees the panel, so Orca drops nothing that was not counted
@@ -16,15 +16,17 @@ export const seen = () => new Promise((resolve) => {
   requestAnimationFrame(() => { clearTimeout(late); resolve(); });
 });
 
+const isAgent = (one) => one && typeof one === 'object' && typeof one.state === 'string' && Boolean(one.sessionId ?? one.terminalId ?? one.agent) && ['string', 'undefined'].includes(typeof (one.agent ?? undefined)) && (one.stateStartedAt === null || Number.isFinite(one.stateStartedAt));
+
 // The agents of a home, or an error. What comes after that is not heard any more.
-export function agentsOf(orca, home) {
+export async function agentsOf(orca, home) {
   let late;
   return Promise.race([
     orca.host.call('agents.list', { workspaceId: home }),
     new Promise((_, reject) => { late = setTimeout(() => reject(Object.assign(new Error('no answer'), { code: 'timeout' })), PATIENCE); }),
   ]).finally(() => clearTimeout(late)).then((answer) => {
     const agents = answer?.agents;
-    if (!Array.isArray(agents) || !agents.every((agent) => agent && typeof agent === 'object')) throw Object.assign(new Error('no list'), { code: 'unavailable' });
+    if (!Array.isArray(agents) || !agents.every(isAgent)) throw Object.assign(new Error('no list'), { code: 'unavailable' });
     return agents;
   });
 }
@@ -80,7 +82,7 @@ export function orcaSource(orca) {
         let later = false;
         try {
           agents = await agentsOf(orca, home);
-        } catch (error) { later = LATER.includes(error?.code); }
+        } catch (error) { later = !error?.code || LATER.includes(error.code); }
         if (now !== home) return;
         now = null;
         if (later) { unsure.add(home); return; }

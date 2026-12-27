@@ -134,7 +134,7 @@ export default (test, openPage) => {
     await page.evaluate(`${JSON.stringify(names)}.forEach((name, i) => { fake.place({ home: 'home-' + i, name, bot: true }); for (const state of ['work', 'done']) fake.agent({ home: 'home-' + i, key: 'k' + i, state, outcome: 'done', since: Date.now(), at: Date.now() }); });
       fake.agent({ home: 'home-2', key: 'w', state: 'wait', since: 1, at: 1 }); fake.agent({ home: 'home-7', key: 'w', state: 'wait', since: 1, at: 1 });
       fake.letters([2, 3, 7, 8].flatMap((a, q) => [0, 1, 2].map((i) => ({ n: q * 3 + i + 1, id: 'm' + q + i, from: 'home-' + a, to: 'home-' + ((q % 2) ? a - 1 : a + 1) % 10, kind: 'ask', at: Date.now() - 6e4 }))))`);
-    check(await page.evaluate(`[...document.querySelectorAll('.home')].map((h) => h.querySelector('.plate').textContent).sort().join('|')`) === [...names].sort().join('|'), '이름이 바뀌었습니다');
+    check(await page.evaluate(`[...document.querySelectorAll('.home')].map((h) => h.title.split('\\n')[0]).sort().join('|')`) === [...names].sort().join('|'), '이름이 바뀌었습니다');
     const fits = async (where) => {
       await page.noSideScroll(where);
       const out = await page.evaluate(`[...document.querySelectorAll('.page :not(canvas), .card :not(canvas)')].filter((n) => { const b = n.getBoundingClientRect(); return b.width && (b.right > innerWidth + 1 || b.left < -1); }).map((n) => n.className + ' ' + n.textContent).filter((text) => !/ropes|lots/.test(text))[0] ?? ''`);

@@ -73,7 +73,11 @@ export async function startApp(root, source, storage) {
       const door = village.doorOf(id);
       if (!source.open || !door.home) { view.bot(id); return; }
       const read = village.readBy(id, pane);
-      source.open(pane === undefined ? door : { ...door, pane }).then(() => putAway([[id, read]]), () => view.say(t.notOpened));
+      const { name } = village.people().find((bot) => bot.id === id);
+      source.open(pane === undefined ? door : { ...door, pane }).then(() => {
+        const n = putAway([[id, read]]);
+        if (n) view.say(t.clearedOf(name, n));
+      }, () => view.say(t.notOpened));
     },
     clear: putAway,
     clearAll(list) {
@@ -138,7 +142,7 @@ export async function startApp(root, source, storage) {
     const ties = village.ties();
     const out = outings(asked ? people : [], places, hour, { ties, first: just?.bots });
     return {
-      hour, sky, first, lots, out, asked, just, back, news: village.news(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
+      hour, sky, first, lots, out, asked, just, back, news: village.news(), soon: village.soon(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', lost && 'lost'].filter(Boolean),
       people, teams: village.teams(), talks, told, ties, beside: sideBySide(out, places, ties).map(([a, b]) => pairOf(a, b)), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
       choices: village.choices(), order: village.order(), plots: village.plots(), things: village.things(), inHand: village.inHand(), guests: village.guests(),

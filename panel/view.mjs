@@ -80,7 +80,6 @@ export function createView(root, on) {
     openCard(create, ...about) {
       const page = make(create, about, el('section'));
       page.node.setAttribute('role', 'dialog');
-      page.node.addEventListener('keydown', (event) => { if (event.key === 'Escape') ui.closeCard(); });
       over.replaceChildren(page.node);
       card = page;
       draw();
@@ -94,6 +93,8 @@ export function createView(root, on) {
       card = null;
       if (from.isConnected) from.focus({ preventScroll: true });
     },
+    // What was said a moment ago is not true any more.
+    hush() { toast.hidden = true; },
     say(text) {
       toast.textContent = text;
       toast.hidden = false;
@@ -149,6 +150,11 @@ export function createView(root, on) {
     }
   }
 
+  // Esc closes what lies on top: the card, or else the page that was opened last.
+  root.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    if (card) ui.closeCard(); else if (open.length > 1) ui.back();
+  });
   main.addEventListener('scroll', () => { if (state) top().after?.(state); }, { passive: true });
   let size = '';
   // In the next frame: drawing inside the observer changes the size it watches, which Orca logs as an error.

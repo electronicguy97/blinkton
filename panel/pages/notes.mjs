@@ -27,7 +27,7 @@ export function calm(kind, says, more) {
 // What the town gets next.
 export function goal({ grown, cleared, order }) {
   const next = goalAt(grown, order);
-  if (next && cleared - grown >= next.left) return t.opensNext;
+  if (next && cleared - grown >= next.left) return t.opensNextNamed(t.places[next.id] ?? t.lanterns);
   return next ? t.next(next.left, t.lots[next.id] ?? t.lanterns) : t.stars;
 }
 
@@ -52,7 +52,7 @@ export function notes(ui) {
     const node = el('div', 'done');
     node.dataset.note = id;
     node.tabIndex = -1;
-    const clear = button('keep', t.clearOne, () => ui.on.clear([[id, read]]));
+    const clear = button('keep', t.clearOne, () => { ui.hush(); ui.on.clear([[id, read]]); });
     clear.setAttribute('aria-label', `${t.clearOne}: ${name}`);
     node.append(face(look), el('span', 'what', name), clear);
     node.children[1].title = name;
@@ -71,7 +71,7 @@ export function notes(ui) {
   }
 
   // What came of the notes that were put away, and the way there.
-  function results({ just, lots, out, people, teams }) {
+  function results({ just, lots, out, people, teams, hour: sky }) {
     if (!just) return [];
     const place = (id) => `[data-place="${id}"]`;
     const rows = [
@@ -81,12 +81,17 @@ export function notes(ui) {
       ...just.bots.map((id) => people.find((bot) => bot.id === id)).filter((bot) => bot && out.has(bot.id)).map((bot) => [`just ${bot.id}`, [bot.name, bot.look, out.get(bot.id)], () => told(
         paint(drawBot(bot.look, 'day'), BOT_W, BOT_H, 1), bot.name, t.goesOut(t.short[out.get(bot.id).place]), () => ui.go('village', `[data-bot="${bot.id}"]`))]),
     ];
-    return rows.length ? [['just', null, () => title(t.justCleared)], ...rows] : [];
+    // At night they go to bed first.
+    const later = sky === 'night' ? just.bots.map((id) => people.find((bot) => bot.id === id)).filter((bot) => bot && !bot.away && !bot.note && bot.status === 'rest') : [];
+    if (later.length) rows.push(['morning', later.map(({ name, look }) => [name, look]), () => told(face(later[0].look, 1), `${later.slice(0, 2).map(({ name }) => name).join(', ')}${later.length > 2 ? ` +${later.length - 2}` : ''}`, t.goesMorning, () => ui.go('village', `[data-bot="${later[0].id}"]`))]);
+    return [['just', null, () => title(t.justCleared)], ...rows];
   }
+  // The keyboard goes on where the next step is, once that is drawn.
+  const then = (selector) => queueMicrotask(() => ui.main.querySelector(selector)?.focus({ preventScroll: true }));
   function undo({ n }) {
     const node = el('div', 'undo');
     node.setAttribute('role', 'status');
-    node.append(el('span', '', t.clearedAll(n)), button('', t.undo, () => { ui.on.undoClear(); ui.say(t.undone); }));
+    node.append(el('span', '', t.clearedAll(n)), button('', t.undo, () => { ui.on.undoClear(); ui.say(t.undone); then('.all .wide'); }));
     return node;
   }
 
@@ -106,6 +111,9 @@ export function notes(ui) {
       const all = done.map(({ id, notes: mine }) => [id, mine]);
       const count = all.reduce((sum, [, mine]) => sum + mine.length, 0);
       const spoiled = all.flatMap(([, mine]) => mine).filter(({ outcome }) => outcome === 'failed' || outcome === 'stopped').reduce((sum, { count: works = 1 }) => sum + works, 0);
+      // Those that were had back are counted already, and nothing grows from them.
+      const old = all.flatMap(([, mine]) => mine).filter(({ counted }) => counted).length;
+      const further = ['goal', goal(state), () => button('goal', goal(state), () => ui.go('village', `[data-place="${goalAt(state.grown, state.order)?.id}"]`))];
       const before = results(state);
       const after = [
         ...(dog ? [['dog', dog.all, () => { const row = told(paint(drawDog('day', { kind: 'notes' }), DOG_W, DOG_H), t.dogTook(dog.all), null, () => ui.open(taken)); row.classList.add('is-quiet'); return row; }]] : []),
@@ -117,9 +125,10 @@ export function notes(ui) {
         ui.on.visit(door);
         ui.redraw();
       };
-      if (!waits.length && !done.length) return [...before, ['calm', null, () => calm('notes', t.calmNotes, t.calmNotesSub)], ...after];
+      if (!waits.length && !done.length) return [...before, ...(before.length ? [further] : []), ['calm', null, () => calm('notes', t.calmNotes, t.calmNotesSub)], ...after];
       return [
         ...before,
+        ...(before.length && !done.length ? [further] : []),
         ...(waits.length ? [['waiting', waits.map(({ id }) => id), () => {
           const head = title(t.waitHead, waits.length);
           if (waits.length > 1) head.append(button('next-door', `${t.nextDoor} ›`, next));
@@ -128,12 +137,13 @@ export function notes(ui) {
         ...waits.map((bot) => [`wait ${bot.id}`, [bot.name, bot.look, bot.since && minutes(bot.since), door === bot.id], () => waitRow(bot)]),
         ...(done.length ? [
           ['finished', done.length, () => title(t.doneHead, done.length)],
-          ['goal', goal(state), () => button('goal', goal(state), () => ui.go('village', `[data-place="${goalAt(state.grown, state.order)?.id}"]`))],
+          ...(old < count ? [further] : []),
+          ...(old ? [['old', old, () => el('p', 'soft pad', t.countedBefore(old))]] : []),
         ] : []),
         ...done.map((bot) => [`done ${bot.id}`, [bot.name, bot.look, bot.linked, bot.notes, new Date().toDateString(), [...helped(bot)]], () => doneCard(bot, helped(bot))]),
         ...(count > 1 ? [['all', [all, count], () => {
           const node = el('div', 'all');
-          node.append(button('wide', t.clearAll(count), () => ui.on.clearAll(all.map(([id, mine]) => [id, [...mine]]))), ...(spoiled ? [el('p', 'soft pad', t.withBad(spoiled))] : []));
+          node.append(button('wide', t.clearAll(count), () => { ui.hush(); ui.on.clearAll(all.map(([id, mine]) => [id, [...mine]])); then('.undo button'); }), ...(spoiled ? [el('p', 'soft pad', t.withBad(spoiled))] : []));
           return node;
         }]] : []),
         ...(done.length ? [['reads', null, () => el('p', 'soft pad', t.readClears)]] : []),

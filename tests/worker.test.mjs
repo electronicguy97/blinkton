@@ -351,7 +351,7 @@ export default (test, openPage) => {
       return (await asks.places()).places.map(({ bot, here }) => `${Number(bot)}${Number(here)}`).join();
     };
     check(await places([['C:\\Users\\a b\\.orca\\bots\\bot-1'], ['/Users/a/.orca/bots/bot-1'], ['/home/a/.orca/bots/my bot'], ['/home/a/.orca/bots'], ['/Users/a/orca/bots/x'], ['/Users/a/shop', 'working'], ['/Users/a/shop2', 'permission'], ['/Users/a/shop3', 'done'], ['/Users/a/shop4', 'inactive']]) === '11,11,11,00,00,01,01,00,00', '봇의 폴더나 일하는 곳을 잘못 알아봅니다');
-    check(await places([['/Users/a/.orca/bots/bot-1/'], ['C:\\Users\\a\\.orca\\bots\\bot-1\\'], ['/Users/a/.orca/bots/'], ['/Users/a/.orca/bots/bot-1/work/'], ['/Users/a/.orca/bots/.'], ['/Users/a/.orca/bots/../'], ['/Users/a/.orca/bots/.b']]) === '11,11,00,00,00,00,11', '끝에 구분자가 있는 봇의 폴더를 알아보지 못합니다');
+    check(await places([['/Users/a/.orca/bots/bot-1/'], ['C:\\Users\\a\\.orca\\bots\\bot-1\\'], ['/Users/a/.orca/bots/'], ['/Users/a/.orca/bots/bot-1/work/'], ['/Users/a/.orca/bots/.'], ['/Users/a/.orca/bots/../'], ['/Users/a/.orca/bots/.b'], ['C:\\Users\\a\\.ORCA\\BOTS\\bot-1'], ['/Users/a/.orca/bots/bot-1//']]) === '11,11,00,00,00,00,11,11,11', '끝에 구분자가 있는 봇의 폴더를 알아보지 못합니다');
     check(await places([['/Users/a/shop', 'done'], ['/Users/a/shop2', 'active'], ['/Users/a/shop3']]) === '01,00,00', '봇이 없을 때 에이전트가 보이지 않습니다');
   });
 
@@ -413,7 +413,7 @@ export default (test, openPage) => {
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
     await page.press('[data-remake]');
-    await page.until(`document.querySelector('.toast').textContent === 'SOUL.md가 없거나 링크라서 읽지 않았습니다. 모습은 그대로입니다.'`, '지침서가 없는 것을 알리지 않습니다');
+    await page.until(`document.querySelector('.toast').textContent === '지침서(SOUL.md, CLAUDE.md, AGENTS.md)가 없거나 링크라서 읽지 않았습니다. 모습은 그대로입니다.'`, '지침서가 없는 것을 알리지 않습니다');
     check(await page.evaluate(`town().then((v) => JSON.stringify(v.residents.map((r) => [r.look, r.chosen])))`) === before, '지침서가 없는데 모습을 바꿉니다');
     return page;
   });
@@ -555,6 +555,31 @@ export default (test, openPage) => {
     check(Math.max(first['대장'], first['작업 4']) < Math.min(...mute) - 100, `대답하는 집이 대답 없는 집을 기다립니다: ${JSON.stringify(first)}`);
     check(Math.max(...mute) - Math.min(...mute) < 400, `대답 없는 집을 차례로 기다립니다: ${JSON.stringify(first)}`);
     await page.until(`document.querySelectorAll('.home.is-work').length === 2`, '나머지 집의 상태를 묻지 않습니다', 6000);
+    return page;
+  });
+
+  test('묻거나 저장하는 순간 바로 오류가 나거나, 편지 경고를 그리다 오류가 나도 다음에 다시 한다', async () => {
+    const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`${PROJECTS} window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; }; window.shut = true;
+      orca.host.call = (method, { workspaceId: home }) => { if (shut && home.startsWith('wt:')) throw new Error('now'); return Promise.resolve({ agents: [{ sessionId: home, agent: 'codex', state: 'working', stateStartedAt: 1 }] }); };
+      const { set } = orca.storage; orca.storage.set = (key, value) => { if (window.full && key !== 'language') throw new Error('now'); return set(key, value); };`) });
+    await page.until(`document.querySelectorAll('.home').length === 5`, '묻다가 바로 오류가 나면 창문이 나오지 않습니다');
+    await page.evaluate(`shut = false; window.full = true; minutes.forEach((job) => job())`);
+    await page.until(`document.querySelectorAll('.home.is-work').length === 5`, '다음 분에 다시 묻지 않습니다');
+    await page.until(`document.querySelector('.trouble')`, '저장하지 못한 것을 알리지 않습니다');
+    await page.evaluate(`full = false; tell('folder:1', 'done', 'success')`);
+    await page.until(`!document.querySelector('.trouble')`, '저장이 되살아나지 않습니다', 4000);
+    check((await page.town()).residents.find(({ name }) => name === '대장').notes.length === 1, '되살아난 뒤의 일이 저장되지 않습니다');
+    const said = await page.evaluate(`(async () => {
+      const later = window.setTimeout; window.setTimeout = (job, ms) => later(job, Math.min(ms, 20)); minutes.length = 0;
+      const { linkedSource } = await import('/panel/sources/linked.mjs'); const on = {}; let reads = 0; let thrown = 0;
+      addEventListener('unhandledrejection', (event) => event.preventDefault());
+      const orca = { on: (name, job) => { on[name] = job; }, host: { call: async () => ({ agents: [] }) }, plugin: { request: async (name) => { if (name === 'places') return { places: [], whole: true }; if (name === 'letters') { reads += 1; if (reads === 1) throw new Error('no'); return []; } return {}; } } };
+      const report = { agent() {}, roster() {}, place() {}, gone() {}, letters() {}, only: () => [], lost(is) { if (is && !thrown) { thrown += 1; throw new Error('no picture'); } } };
+      await linkedSource(orca).start(report, [], []); await new Promise((done) => later(done, 200));
+      on['agent.status.changed']({ workspaceId: 'x', workspaceListId: 'x', paneKey: 'p', state: 'working', receivedAt: 1 }); await new Promise((done) => later(done, 200));
+      return thrown + ' ' + (reads > 1);
+    })()`);
+    check(said === '1 true', `경고를 그리다 오류가 난 뒤 ${said}`);
     return page;
   });
 

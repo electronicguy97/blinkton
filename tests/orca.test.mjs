@@ -270,7 +270,7 @@ export default (test, openPage) => {
     const page = await openPage('tests/statuses.html', { before: STAND_IN(`window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; }; window.wrong = 0; addEventListener('unhandledrejection', () => { wrong += 1; });
       const real = orca.host.call; orca.host.call = async (...a) => { const answer = await real(...a); return 'odd' in window ? odd : answer; };`) });
     await page.evaluate(`tell('folder:1', 's1', 'working'); running['folder:1'] = []`);
-    for (const odd of ['null', '{}', '{ agents: null }', '{ agents: "x" }', '{ agents: { length: 1 } }', '{ agents: [null] }']) {
+    for (const odd of ['null', '{}', '{ agents: null }', '{ agents: "x" }', '{ agents: { length: 1 } }', '{ agents: [null] }', '{ agents: [{ state: "done" }] }', '{ agents: [{ sessionId: "s1", state: "done" }] }', '{ agents: [{ sessionId: "s1", agent: {}, state: "done", stateStartedAt: 1 }] }']) {
       await page.evaluate(`odd = ${odd}; asked.length = 0; minutes.forEach((job) => job())`);
       await page.until('asked.length === 1', `${odd} 뒤에 다시 묻지 않습니다`);
       await page.evaluate(`new Promise((done) => setTimeout(done, 60))`);

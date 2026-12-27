@@ -34,7 +34,7 @@ export function linkedSource(orca) {
         try { projects = await placesBut(gone); } finally { Promise.allSettled(projects).then(() => looking.delete(gone)); }
       }
       // Done when everybody is there but the new projects. Those come as soon as each has said what works in it, and hold
-      // up nobody: out is what they still wait for.
+      // up nobody. Gives a promise for each of them.
       async function placesBut(gone) {
         const before = new Set(known);
         const { places: list, whole } = await orca.plugin.request('places');

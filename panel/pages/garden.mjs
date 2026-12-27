@@ -32,7 +32,6 @@ export const goThere = (ui, place) => queueMicrotask(() => ui.go('village', `[da
 export function bed(ui) {
   let plot = null;
   let colour = COLOURS[0];
-  const says = (one) => (!one ? t.plant : one.left ? t.growing(one.left - 1) : t.flowers[one.colour]);
   return {
     className: 'card',
     blocks({ plots, inHand }) {
@@ -46,7 +45,8 @@ export function bed(ui) {
             const node = button('plot', undefined, () => { plot = i; ui.redraw(); });
             node.dataset.plot = i;
             node.setAttribute('aria-pressed', i === plot);
-            node.append(paint(...drawStage(one ? (one.left ? ['bud', 'seed'][one.left - 1] : one.colour) : null)), el('span', '', says(one)));
+            node.append(paint(...drawStage(one ? (one.left ? ['bud', 'seed'][one.left - 1] : one.colour) : null)), el('span', '', one ? t.flowers[one.colour] : t.emptyPlot));
+            if (one?.left) node.append(el('small', '', t.growing(one.left - 1)));
             return node;
           }));
           return row;
@@ -114,6 +114,14 @@ export function whereTo(ui, what, from) {
   };
 }
 
+// A flower goes back to the plots, and so does whoever wants to see where it is.
+function takeAway(ui, place, what) {
+  ui.on.take(place);
+  if (!isFlower(what)) return;
+  ui.go('village', '[data-spot="bed"]');
+  ui.say(t.flowerBack(t.flowers[what]));
+}
+
 // What stands at a place, and a way to have it back.
 export function thingCard(ui, place) {
   return {
@@ -125,7 +133,7 @@ export function thingCard(ui, place) {
       return [
         ['name', what, () => el('h2', '', thingName(what))],
         ['where', [what, name], () => { const row = el('div', 'row'); row.append(thingPicture(what), el('span', 'what', name)); return row; }],
-        ['back', null, () => button('wide', isFlower(what) ? t.takeBack : t.putAway, () => ui.on.take(place))],
+        ['back', what, () => button('wide', isFlower(what) ? t.takeBack : t.putAway, () => takeAway(ui, place, what))],
         ['close', null, () => button('wide', t.close, ui.closeCard)],
       ];
     },
@@ -162,10 +170,14 @@ export function thingPick(ui, place) {
 export function regularPick(ui, place) {
   return {
     className: 'list',
-    blocks({ people }) {
+    blocks({ people, hour }) {
       const here = people.filter(({ away }) => !away);
       const row = (id, picture, name, more, is) => {
-        const node = told(picture, name, more, () => { ui.on.regular(place, id); ui.go('village', `[data-place="${place}"]`); });
+        const node = told(picture, name, more, () => {
+          ui.on.regular(place, id);
+          ui.go('village', `[data-place="${place}"]`);
+          if (id) ui.say(`${name}, ${hour === 'night' ? t.goesMorning : t.regularSub}`);
+        });
         node.setAttribute('aria-pressed', is);
         return node;
       };

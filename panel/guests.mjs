@@ -1,12 +1,13 @@
 // The animals that drop by. Who comes follows from what stands where, from the sky and from everybody being at rest,
-// never from how much was done, and nothing is drawn by lot. A guest that nobody has seen stays until somebody does.
-//   data.guests = { here: [{ id, at: place, since, seen }], met: { id: { n: which guest it was, day, last, at, new, gift } }, came, checked }
+// never from how much was done, and nothing is drawn by lot. A guest that nobody has ever seen stays until somebody does.
+//   data.guests = { here: [{ id, at: place, since, seen }], met: { id: { n: which guest it was, day, last, at, new, gift, left } }, came, checked }
+//   new: its page was not opened yet. gift: it left something behind, left: and nobody has looked at that yet.
 import { dayOf } from './rules.mjs';
 
 const MOST = 2; // at once
 const STAY = 2 * 60 * 60000; // after it was seen
 const EVERY = 60 * 60000; // between two that come
-const FLOWER = { red: 'hedgehog', yellow: 'bee', sky: 'snail', pink: 'rabbit', white: 'mouse' };
+export const FLOWER = { red: 'hedgehog', yellow: 'bee', sky: 'snail', pink: 'rabbit', white: 'mouse' };
 const SKY = { day: 'lizard', dusk: 'deer', night: 'bat' };
 const LOT = { squirrel: ['garden', 'tree', 'glasshouse'], crab: ['pond', 'umbrella'], beetle: ['market', 'clock', 'returns', 'gossip'] };
 export const GUEST_IDS = [...Object.values(FLOWER), ...Object.values(SKY), 'sheep', ...Object.keys(LOT)];
@@ -35,7 +36,10 @@ export function drop(data, now) {
   const { met } = guests;
   for (const guest of guests.here) if (guest.seen > time) guest.seen = time; // the clock was put back
   if (guests.came > time) guests.came = time;
-  const leave = (guest) => { met[guest.id].gift = true; guests.here = guests.here.filter((other) => other !== guest); };
+  const leave = (guest) => {
+    if (!met[guest.id].gift) Object.assign(met[guest.id], { gift: true, left: true });
+    guests.here = guests.here.filter((other) => other !== guest);
+  };
   for (const guest of guests.here.filter(({ seen }) => seen !== undefined && time - seen >= STAY)) leave(guest);
   const closed = guests.checked !== undefined && time - guests.checked >= EVERY;
   guests.checked = time;
@@ -52,7 +56,7 @@ export function drop(data, now) {
     if (!isCalled(next) && !closed && guests.came !== undefined && time - guests.came < EVERY) break;
     const { id } = next;
     const at = next.at.find((place) => !guests.here.some((guest) => guest.at === place)) ?? 'square';
-    guests.here.push({ id, at, since: time });
+    guests.here.push({ id, at, since: time, ...(met[id] && { seen: time }) }); // one that was here before goes on by itself
     met[id] = { ...(met[id] ?? { n: Object.keys(met).length + 1, day: dayOf(time), new: true }), last: time, at };
     guests.came = time;
     came.push({ id, at });

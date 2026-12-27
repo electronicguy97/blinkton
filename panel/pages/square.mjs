@@ -10,7 +10,7 @@ import { GUEST_IDS } from '../guests.mjs';
 import { LANTERNS, plan } from '../rules.mjs';
 import { t } from '../words.mjs';
 import { album, guest, guestPicture } from './album.mjs';
-import { bed, chooser, placeName, regularPick, thingName, thingPick, thingPicture, wholePlace } from './garden.mjs';
+import { bed, chooser, placeName, regularPick, thingName, thingPick, thingPicture, whereTo, wholePlace } from './garden.mjs';
 import { goal } from './notes.mjs';
 
 const date = (day) => { const [year, month, n] = day.split('-').map(Number); return new Date(year, month - 1, n); };
@@ -32,8 +32,14 @@ function progress(lot) {
 
 // fresh: what was new when it was opened, see news in village.mjs.
 export function board(ui, fresh) {
+  // To the guest in the village, which was seen then. One that has left is only in the album.
+  function meet(id) {
+    if (!ui.state().guests.here.some((one) => one.id === id)) { ui.open(guest, id); return; }
+    ui.on.guestSeen(id);
+    ui.go('village', `[data-guest="${id}"]`);
+  }
   const lines = [
-    ...fresh.guests.map(({ id, at }) => [`guest ${id}`, () => told(guestPicture(id), t.guests[id], (ui.state().guests.here.some((one) => one.id === id) ? t.guestHere : t.lastAt)(placeName(at, ui.state())), () => ui.open(guest, id))]),
+    ...fresh.guests.map(({ id, at }) => [`guest ${id}`, () => told(guestPicture(id), t.guests[id], (ui.state().guests.here.some((one) => one.id === id) ? t.guestHere : t.lastAt)(placeName(at, ui.state())), () => meet(id))]),
     ...fresh.flowers.map((colour, i) => [`flower ${i}`, () => told(thingPicture(colour), t.flowers[colour], t.bloomed, () => { ui.go('village'); ui.openCard(bed); })]),
     ...fresh.lots.map((id) => [id, () => told(wholePlace(id, 1), t.places[id], t.opened, () => ui.go('village', `[data-place="${id}"]`))]),
     ...(fresh.asks ? [['asks', () => told(paint(drawDog('day', { kind: 'ask' }), DOG_W, DOG_H), t.lettersNew(fresh.asks), t.tabs.mail, () => ui.go('mail'))]] : []),
@@ -64,7 +70,7 @@ export function board(ui, fresh) {
   return {
     className: 'list',
     blocks(state) {
-      const { hour, cleared, grown, lots, paper } = state;
+      const { hour, cleared, grown, lots, paper, soon } = state;
       const lot = lots.find(({ next }) => next);
       return [
         ['top', null, () => top(t.board, ui.back)],
@@ -72,6 +78,16 @@ export function board(ui, fresh) {
         ...lines.map(([key, make]) => [`new ${key}`, null, make]),
         ...(lines.length ? [] : [['none', null, () => el('p', 'soft pad', t.boardNone)]]),
         ['gone', null, () => el('p', 'soft pad', t.boardGone)],
+        ...(soon.gift || soon.flower ? [['soon', null, () => title(t.soonHead)]] : []),
+        ...(soon.gift ? [['gift', soon.gift, () => {
+          const row = told(thingPicture(soon.gift), t.things[soon.gift], t.leftBy(t.guests[soon.gift]), () => ui.open(guest, soon.gift));
+          row.dataset.go = soon.gift;
+          return row;
+        }]] : []),
+        ...(soon.flower ? [['bloom', soon.flower, () => {
+          const { colour, left, wanted, inHand } = soon.flower;
+          return told(thingPicture(colour), t.flowers[colour], [left && t.growing(left - 1), wanted && t.wanted].filter(Boolean).join(' · '), () => { if (inHand) ui.open(whereTo, colour); else { ui.go('village'); ui.openCard(bed); } });
+        }]] : []),
         ['works', null, () => title(t.works)],
         ['next', [lot, cleared, grown, hour, hasNotes(state), state.choices], () => works(lot, state)],
         ['news', paper, () => newsRow(paper)],

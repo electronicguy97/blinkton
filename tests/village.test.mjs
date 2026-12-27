@@ -71,11 +71,13 @@ export default (test, openPage) => {
     const hidden = () => page.evaluate(`document.querySelector('.below').hidden`);
     check(await hidden(), '아래에 바쁜 봇이 없는데 알립니다');
     await page.evaluate(`fake.agent({ home: 'home-16', key: 'a', state: 'work', since: 1, at: 1 }); fake.agent({ home: 'home-17', key: 'b', state: 'wait', since: 1, at: 1 })`);
-    check(await page.text('.below') === '아래에 바쁜 봇 2', `알림이 "${await page.text('.below')}"입니다`);
+    check(await page.text('.below') === '아래에 기다리는 봇 1', `알림이 "${await page.text('.below')}"입니다`);
     await page.shot('below-219');
     await page.press('.below');
     await page.until(`document.querySelector('.below').hidden`, '내려간 뒤에도 알림이 남습니다');
-    check(await page.evaluate('document.activeElement.dataset.bot') === 'r17', '바쁜 봇의 창문으로 가지 않습니다');
+    check(await page.evaluate('document.activeElement.dataset.bot') === 'r18', '기다리는 봇의 창문으로 가지 않습니다');
+    await page.evaluate(`document.querySelector('.page').scrollTop = 0; fake.agent({ home: 'home-17', key: 'b', state: 'work', since: 1, at: 1 })`);
+    await page.until(`document.querySelector('.below').textContent === '아래에 바쁜 봇 2'`, '일하는 봇을 세지 않습니다');
     return page;
   });
 

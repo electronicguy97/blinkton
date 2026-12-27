@@ -4,7 +4,7 @@
 // Whatever only answers a question changes nothing in data, so a page may ask as often as it likes.
 import { pickAmong, traits } from './art/pick.mjs';
 import { isFlower, plant, plotsOf, put, take } from './garden.mjs';
-import { drop } from './guests.mjs';
+import { drop, FLOWER } from './guests.mjs';
 import { choicesOf, choose, dayOf, finished, happen, lotsOf, orderOf, paperOf, shownOf } from './rules.mjs';
 import { groupsOf, pairOf } from './teams.mjs';
 import { t } from './words.mjs';
@@ -445,13 +445,14 @@ export function createVillage(data = emptyVillage()) {
       return who(id).notes.filter((note) => (note.pane ?? null) === opened || (pane === undefined && !note.pane));
     },
     // What is new since the last look at the board.
-    news: () => ({
+    news: (time = Date.now()) => ({
+      paper: Boolean(paperOf(data, time, who)?.fresh) && data.visit.paper !== paperOf(data, time, who).to,
       guests: Object.entries(data.guests?.met ?? {}).filter(([, { n }]) => n > (data.visit.guests ?? 0)).sort(([, a], [, b]) => b.n - a.n).map(([id, { at: place }]) => ({ id, at: place })),
       flowers: (data.beds ?? []).filter((bed) => bed?.open && !bed.told).map(({ colour }) => colour),
       lots: standing().filter((id) => !data.visit.lots.includes(id)), asks: Math.max(0, askedOften() - data.visit.asks),
     }),
-    boardSeen() {
-      data.visit = { lots: standing(), asks: askedOften(), guests: isMet() };
+    boardSeen(time = Date.now()) {
+      data.visit = { lots: standing(), asks: askedOften(), guests: isMet(), paper: paperOf(data, time, who)?.to };
       for (const bed of data.beds ?? []) if (bed?.open) bed.told = true;
     },
     // The lots the owner can choose from, see rules.mjs, and the order they are built in.
@@ -483,7 +484,23 @@ export function createVillage(data = emptyVillage()) {
       const guest = data.guests.here.find((one) => one.id === id);
       if (guest) guest.seen ??= time;
     },
-    guestMet(id) { delete data.guests.met[id].new; },
+    guestMet(id) {
+      delete data.guests.met[id].new;
+      delete data.guests.met[id].left;
+    },
+    // What the owner can look forward to or do, and nothing that is only guessed: the last thing a guest left that nobody
+    // looked at, and one flower. wanted: a guest that likes it was never here. left: days until it blooms, 0 when it did.
+    soon(time = Date.now()) {
+      const met = data.guests?.met ?? {};
+      const [gift] = Object.keys(met).filter((id) => met[id].left).sort((a, b) => met[b].last - met[a].last);
+      const stands = Object.values(data.things ?? {});
+      const flowers = [
+        ...Object.entries(data.flowers ?? {}).filter(([, n]) => n > 0).map(([colour]) => ({ colour, left: 0, inHand: true })),
+        ...plotsOf(data, dayOf(time)).filter(Boolean),
+      ].map((flower) => ({ ...flower, wanted: !met[FLOWER[flower.colour]] && !stands.includes(flower.colour) }));
+      const flower = flowers.find(({ left, wanted }) => left === 1 && wanted) ?? flowers.find(({ left, wanted }) => !left && wanted) ?? flowers.find(({ left }) => left === 1) ?? flowers.find(({ left }) => left);
+      return { gift: gift ?? null, flower: flower ?? null };
+    },
     notes: (id) => who(id).notes,
     // Where a press on a window leads: the chat that waits or works, null when nobody told where it is, and at rest the one that ended last.
     doorOf(id) {
