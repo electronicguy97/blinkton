@@ -93,7 +93,7 @@ export function orcaSource(orca) {
         if (later) { unsure.add(home); return; }
         unsure.delete(home);
         const list = agents.map(({ sessionId, terminalId, agent, state, stateStartedAt }) => (
-          { key: sessionId ?? terminalId ?? `${home} ${agent}`, state: STATE[state], since: stateStartedAt, at: stateStartedAt }));
+          { key: sessionId ?? terminalId ?? `${home} ${agent}`, state: STATE[state], since: stateStartedAt, at: stateStartedAt ?? Date.now() }));
         if (list.some(({ state }) => state !== 'done')) lit.add(home); else lit.delete(home);
         report.roster(home, list);
       }

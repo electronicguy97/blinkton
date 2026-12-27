@@ -669,4 +669,47 @@ export default (test) => {
     await a.save(true);
     for (const { residents: [x] } of [await read(storage), a.village.data]) assert.deepEqual(x.notes.map(({ outcome, count }) => [outcome, count]), [['failed', undefined]]);
   });
+
+  for (const wait of [130, 1200]) test(`마지막 조회의 대답이 ${wait}ms 늦어 다른 패널이 저장한 것을 덮어도 되살린다`, async () => {
+    const [storage] = await two();
+    const a = await panel(storage, () => 0);
+    let hold = false;
+    let came;
+    let go;
+    const here = new Promise((done) => { came = done; });
+    const open = new Promise((done) => { go = done; });
+    const b = await panel({
+      ...storage,
+      async get(key) { const value = await storage.get(key); if (key === 'v2.head' && hold) { hold = false; came(); await open; } return value; },
+      async set(key, value) { await storage.set(key, value); if (key.startsWith('v2.save.') && hold === null) hold = true; },
+    }, () => 0);
+    hold = null;
+    b.village.call('r2', '늦은');
+    const saving = b.save();
+    await here;
+    a.village.agent(work('x', 1, 'failed'));
+    const started = performance.now();
+    await a.save(); // and is closed
+    await new Promise((done) => setTimeout(done, Math.max(0, wait - (performance.now() - started))));
+    go();
+    await saving;
+    const { residents: [x, y] } = await read(storage);
+    assert.deepEqual([x.notes.length, y.nick], [1, '늦은']);
+  });
+
+  test('시계가 뒤로 간 뒤 머리가 깨져도 나중에 저장한 마을이 열린다', async () => {
+    const [storage, a] = await two();
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    const { check } = storage.values['v2.head'];
+    const last = Object.values(storage.values).find((one) => one.check === check);
+    assert.ok(last);
+    // As if it had been written with a clock five minutes behind.
+    const { revision, pages, sums, past } = last;
+    let sum = 2166136261;
+    for (const char of JSON.stringify([revision, last.time - 300000, pages, sums, past])) sum = Math.imul(sum ^ char.charCodeAt(0), 16777619);
+    storage.values[`v2.save.${revision}`] = { ...last, time: last.time - 300000, check: sum >>> 0 };
+    storage.values['v2.head'] = {};
+    assert.equal((await read(storage)).residents[0].notes.length, 1);
+  });
 };

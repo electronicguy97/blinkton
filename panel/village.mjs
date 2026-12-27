@@ -41,9 +41,15 @@ function without(note, marks) {
   const works = note.works.filter(([mark]) => !marks.has(mark));
   if (works.length === note.works.length) return note;
   if (!works.length) return null;
-  const { from, count, pane: _, works: __, ...rest } = note;
+  const { from, count, pane: _, mixed, works: __, ...rest } = note;
   const [, at, pane] = works.at(-1);
-  return { ...rest, at, ...(pane && { pane }), ...(works.length > 1 && { from: works[0][1], count: works.length }), works };
+  return { ...rest, at, ...chatOf(note.outcome, works, pane), ...(mixed && !spoiled(note.outcome) && { mixed }), ...(works.length > 1 && { from: works[0][1], count: works.length }), works };
+}
+// The chat a note opens. What failed belongs to one only when all of its works do, otherwise to nobody's.
+function chatOf(outcome, works, last) {
+  const panes = new Set(works.map(([, , pane]) => pane));
+  if (!spoiled(outcome) || panes.size < 2) return last ? { pane: last } : {};
+  return { mixed: true };
 }
 const isWhole = ({ works, count }) => works?.length === (count ?? 1);
 const isSame = (a, b) => (isWhole(a) && isWhole(b) ? marksOf(a).some((mark) => marksOf(b).includes(mark)) : a.n === b.n && a.outcome === b.outcome && (a.from ?? a.at) === (b.from ?? b.at));
@@ -235,15 +241,22 @@ export function createVillage(data = emptyVillage()) {
     const before = data.seen[key];
     const done = state === 'done';
     // A list and an event can tell a little different times of one work.
-    const isSameWork = done && before?.done && since != null && Math.abs(since - before.since) <= SLACK;
-    const mark = markOf(key, isSameWork ? before.since : since ?? reported);
+    const ended = before?.since ?? before?.at;
+    const isSameWork = done && before?.done && (since == null ? reported - ended < FRESH : Math.abs(since - ended) <= SLACK);
     const { notes } = at(home);
-    const unsure = done && outcome && outcome !== 'superseded' && (again || before?.done) && notes.find((note) => !note.outcome && marksOf(note).includes(mark));
+    const blank = notes.filter((note) => !note.outcome);
+    // Notes of 0.1 have marks of their own.
+    const old = isSameWork && before.since === undefined && blank.flatMap(({ works }) => works).find(([, time]) => time === before.at)?.[0];
+    const mark = isSameWork ? before.mark ?? (old || markOf(key, ended)) : markOf(key, since ?? (listed && before ? `after ${before.at}` : reported));
+    const isKnown = done && outcome && outcome !== 'superseded' && (again || before?.done);
+    const unsure = isKnown && (blank.find((note) => marksOf(note).includes(mark)) ??
+      (isSameWork && before.unknown && blank.find((note) => !isWhole(note) && note.from <= ended && ended <= note.at))); // one of so many that its mark is gone
     const unread = done && outcome && outcome !== 'superseded' && data.put?.includes(`${mark}?`);
     if (unsure || unread) { // a list told that it ended, and now it is known how
-      const told = unsure?.works.find(([one]) => one === mark)[1];
+      const told = unsure?.works.find(([one]) => one === mark)?.[1] ?? ended;
+      if (before) { delete before.unknown; delete before.listed; }
       if (unsure) {
-        const left = without(unsure, new Set([mark]));
+        const left = marksOf(unsure).includes(mark) ? without(unsure, new Set([mark])) : { ...unsure, count: unsure.count - 1 };
         notes.splice(notes.indexOf(unsure), 1, ...(left ? [{ ...left, ...numbered({}) }] : []));
       }
       if (unread) data.put = data.put.map((one) => (one === `${mark}?` ? mark : one));
@@ -260,8 +273,8 @@ export function createVillage(data = emptyVillage()) {
     // At the start a list can come before the event that tells how the work ended: then nothing was made of it yet.
     const isNew = before && !(isSameWork && before.listed && !listed)
       ? !before.done || (since !== null && since > before.at + SLACK)
-      : !listed && since !== null && reported - since < FRESH;
-    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(done && since != null && { since: isSameWork ? before.since : since }), ...(done && listed && (!before || before.listed) && { listed: true }) };
+      : !listed && (isSameWork ? ended : since) != null && reported - (isSameWork ? ended : since) < FRESH;
+    data.seen[key] = { done, at: Math.max(reported, before?.at ?? 0), ...(done && { since: isSameWork ? ended : since ?? reported }), ...(done && (since == null || old || (isSameWork && before.mark)) && { mark }), ...(done && !outcome && (isNew || before?.unknown) && { unknown: true }), ...(done && listed && (!before || before.listed) && { listed: true }) };
     const keys = Object.keys(data.seen);
     if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
     if (!done || !isNew || outcome === 'superseded') return;
@@ -486,7 +499,7 @@ export function createVillage(data = emptyVillage()) {
           gone.push(...marksOf(now).filter((mark) => !more || (whole ? marks.has(mark) : !works.some(([one]) => one === mark))));
           const [, ended = now.at, pane = null] = works.at(-1) ?? [];
           resident.notes.splice(resident.notes.indexOf(now), 1, ...(more ? [numbered({
-            outcome: now.outcome, at: whole ? ended : now.at, ...((whole ? pane : now.pane) && { pane: whole ? pane : now.pane }), ...(now.mixed && { mixed: true }), ...(now.counted && { counted: true }),
+            outcome: now.outcome, at: whole ? ended : now.at, ...(whole ? chatOf(now.outcome, works, pane) : now.pane && { pane: now.pane }), ...(now.mixed && !(whole && spoiled(now.outcome)) && { mixed: true }), ...(now.counted && { counted: true }),
             ...(more > 1 && { from: whole ? works[0][1] : seen.at, count: more }), ...(later.length && { with: later }), works,
           })] : []));
         }
@@ -573,7 +586,7 @@ export function createVillage(data = emptyVillage()) {
     readBy(id, pane) {
       const opened = pane === undefined ? this.doorOf(id).pane : pane;
       // What failed is only read in its own chat. When nobody knows which one that was, the owner puts the note away.
-      return who(id).notes.filter((note) => (note.pane ? note.pane === opened : !spoiled(note.outcome) && (pane === undefined || opened === null)));
+      return who(id).notes.filter((note) => (note.pane ? note.pane === opened && !(spoiled(note.outcome) && note.works?.some(([, , where]) => where !== opened)) : !spoiled(note.outcome) && (pane === undefined || opened === null)));
     },
     // What is new since the last look at the board.
     news: (time = Date.now()) => ({

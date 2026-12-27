@@ -430,4 +430,51 @@ export default (test, openPage) => {
     activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async () => ({ workspaces: paths.map((path, i) => ({ id: `${i}`, name: 'n', path })) }) } }, async () => '{}');
     check((await asks.places()).places.map(({ bot }) => Number(bot)).join('') === '000011', '봇의 집을 잘못 압니다');
   });
+
+  test('여러 대화의 실패가 합쳐진 뒤 하나를 치워도, 남은 것은 저마다의 대화를 열 때까지 남는다', () => {
+    for (const outcome of ['failed', 'stopped']) {
+      const village = made(['A']);
+      const near = (n) => ({ ...work('A', 0, outcome, `p${n}`), at: T + n * 5000, since: T + n * 5000 });
+      for (let n = 1; n <= 20; n += 1) village.agent(near(n));
+      const opened = village.readBy('r1', 'p1');
+      for (const n of [21, 22]) village.agent(near(n));
+      village.clear('r1', opened);
+      village.clear('r1', village.readBy('r1', 'p3'));
+      const panes = () => village.notes('r1').flatMap(({ works }) => works.map(([, , pane]) => pane));
+      check(panes().includes('p2') && !panes().includes('p1'), `남은 것이 ${panes()}`);
+      village.clear('r1', village.readBy('r1', 'p22'));
+      check(!panes().includes('p22') && panes().includes('p2'), `그 뒤 남은 것이 ${panes()}`);
+    }
+  });
+
+  test('알림에 끝난 시각이 없어도, 0.1에서 모르던 일이라도 실패였으면 실패로 남는다', async () => {
+    const outcomes = (village) => { village.collect(T + 9 * 86400000); return village.notes('r1').map(({ outcome, count = 1 }) => `${outcome}${count}`).join(); };
+    const failed = (more = {}) => ({ home: 'A', key: 's', pane: 'p', state: 'done', outcome: 'failed', since: null, at: T + 3000, ...more });
+    for (const works of [false, true]) {
+      const village = made(['A']);
+      if (works) village.agent({ home: 'A', key: 's', pane: 'p', state: 'work', since: T - 60000, at: T - 60000 });
+      village.roster('A', [{ key: 's', state: 'done', since: T, at: T }]);
+      village.agent(failed());
+      village.agent(failed({ at: T + 4000 }));
+      check(outcomes(village) === 'failed1', `시각이 없는 알림에 ${outcomes(village)}`);
+      village.clear('r1', village.notes('r1'));
+      village.agent(failed({ at: T + 5000 }));
+      check(outcomes(village) === '', '치운 실패가 되살아납니다');
+    }
+    const { migrate } = await import('../panel/migrate.mjs');
+    const before = { version: 1, next: 2, cleared: 0, seen: { s: { done: true, at: T } }, residents: [{ id: 'r1', home: 'A', name: 'A', bot: true, notes: [{ outcome: null, at: T }] }] };
+    const old = createVillage(migrate(before));
+    old.agent(failed({ since: T, at: T + 50 }));
+    check(outcomes(old) === 'failed1', `0.1의 모르던 일이 ${outcomes(old)}`);
+    before.residents[0].notes = [{ outcome: null, at: null }, { outcome: 'failed', at: null }];
+    check(migrate(before).residents[0].notes.length === 2, '시각이 없던 쪽지를 버립니다');
+    // The mark of the first of so many is gone.
+    const many = made(['A']);
+    for (let n = 0; n < 41; n += 1) {
+      many.agent({ home: 'A', key: `k${n}`, pane: 'p', state: 'work', since: T + n * 5000 - 1000, at: T + n * 5000 - 1000 });
+      many.roster('A', [{ key: `k${n}`, state: 'done', since: T + n * 5000, at: T + n * 5000 }]);
+    }
+    for (const at of [T + 300000, T + 301000]) many.agent({ home: 'A', key: 'k0', pane: 'p', state: 'done', outcome: 'failed', since: T, at });
+    check(many.notes('r1').map(({ outcome, count = 1 }) => `${outcome}${count}`).sort().join() === 'failed1,null40', `쪽지가 ${say(many.notes('r1'))}`);
+  });
 };

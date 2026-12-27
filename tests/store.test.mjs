@@ -371,4 +371,18 @@ export default (test) => {
       if (best && (wrong !== undefined || other !== 'v2.head' || best[1].past.length)) assert.equal(data.residents[0].notes.length, 3 + best[1].revision - 1, `${one}, ${other}, ${JSON.stringify(wrong)}`);
     }));
   });
+
+  test('첫 저장의 머리만 없어져도, 쪽 하나를 읽을 때 오류가 나도 온전한 판이 열린다', async () => {
+    const storage = memory();
+    const store = await openStore(storage);
+    await store.save({ ...town(1), version: 2 });
+    delete storage.values['v2.head'];
+    assert.equal((await read(storage)).residents[0].notes.length, 3);
+    await store.save({ ...town(2), version: 2 });
+    const { pages } = storage.values['v2.head'];
+    const { get } = storage;
+    storage.get = (key) => (key === `v2.notes.0.${pages.notes[0]}` ? JSON.parse('{') : get(key));
+    const { residents, mended } = await read(storage);
+    assert.deepEqual([residents.length, mended.how], [1, 'some']);
+  });
 };

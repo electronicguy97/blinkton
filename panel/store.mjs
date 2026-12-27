@@ -18,7 +18,7 @@ const SPARE = 10000; // ms a save and its pages stay when newer ones took its pl
 const STRAY = 6; // times as long for what belongs to no save, which another panel may be writing just now
 // How many such pages at most. Orca keeps five megabytes for a plugin, and a village needs its pages three times while it is saved.
 const mostSpare = (pages) => Math.max(0, Math.min(30, 120 - 3 * pages));
-const SLOW = 1000; // ms. While a head was written for so long another panel may have saved.
+const SLOW = 60; // ms. While a head was looked at and written for so long another panel may have saved, and it says so after 80.
 const PAST = 60; // so many saves before a head are told in it
 
 // A large save can take many bridge messages even with a second between saves. What Orca turned away because there were too
@@ -118,7 +118,7 @@ const keys = (head) => PARTS.flatMap((part) => head.pages[part].map((n, i) => ke
 async function readPart(storage, head, part) {
   const pages = [];
   for (const [i, n] of head.pages[part].entries()) {
-    const text = await storage.get(key(part, i, n));
+    const text = await getHead(storage, key(part, i, n));
     if (typeof text !== 'string') return null;
     pages.push(text);
   }
@@ -147,11 +147,14 @@ async function getHead(storage, name, most = 5) {
 }
 const isHead = async (storage, head, tries) => JSON.stringify(await getHead(storage, HEAD, tries) ?? null) === JSON.stringify(head ?? null);
 
-// The lists of all saves there are, the newest first.
-async function savesIn(storage) {
-  const saves = [];
-  for (const name of (await storage.keys()).filter(isSave)) saves.push(await getHead(storage, name));
-  return saves.filter(valid).sort((a, b) => b.time - a.time || b.revision - a.revision);
+// The lists of all saves there are, the newest first. known: save to its list, which never changes.
+async function savesIn(storage, known = new Map()) {
+  const names = (await storage.keys()).filter(isSave);
+  for (const name of names) if (!known.has(name)) known.set(name, await getHead(storage, name));
+  const all = names.map((name) => known.get(name)).filter(valid);
+  const older = new Set(all.flatMap(({ past }) => past)); // whatever the clock said
+  const rank = ({ check }) => Number(older.has(check));
+  return all.sort((a, b) => rank(a) - rank(b) || (rank(a) ? 0 : b.time - a.time) || b.revision - a.revision);
 }
 
 // The village the head tells of, or else the newest one that is whole, or else what is left of one. Out: { data, and for a
@@ -163,8 +166,7 @@ async function load(storage, tries = 3) {
   const current = first && await read(storage, first);
   if (current) return { ...current, at };
   const saves = (await savesIn(storage)).filter(({ check }) => check !== first?.check);
-  // Without a head nothing was ever finished here, and the village of before is still whole.
-  if (at == null && !saves.some(({ past }) => past.length)) return { at };
+  if (at == null && !saves.length) return { at }; // nothing was ever saved here
   // It may have been a bad moment, or another panel saved meanwhile.
   if (tries > 1) {
     if (await isHead(storage, at)) await wait(1000);
@@ -187,7 +189,7 @@ async function load(storage, tries = 3) {
 }
 
 const RACED = new Error('another panel saved meanwhile');
-const LATE = new Error('another panel may have saved meanwhile');
+const OVER = new Error('another panel was written over');
 
 // before: called with the head before it is written, for the reply may be lost.
 async function write(storage, last, parts, retire, jump, before) {
@@ -225,8 +227,8 @@ async function write(storage, last, parts, retire, jump, before) {
       await storage.room(3);
       // A look that was turned away is not asked again on its own, for it would take the room of the head.
       try {
-        if (!await isHead(storage, last.at, 1)) throw RACED;
         const asked = performance.now();
+        if (!await isHead(storage, last.at, 1)) throw RACED;
         await put(HEAD, head);
         late = performance.now() - asked > SLOW;
         break;
@@ -239,9 +241,8 @@ async function write(storage, last, parts, retire, jump, before) {
     retire([nameOf(head), ...changed.map(([name]) => name)]); // of a write that failed, unless the head came through
     throw error;
   }
-  if (late) throw LATE;
   if (last.before) retire([nameOf(last.before), ...keys(last.before)]);
-  return { head, at: head, before: last.head, pages, parts };
+  return { head, at: head, before: last.head, pages, parts, late };
 }
 
 // jump: a panel can be open in two places. Revisions that jump by chance keep one from writing into the pages of the other.
@@ -265,7 +266,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       const parts = split(data);
       checkMigration(saved, join(parts));
       try { last = await write(storage, last, parts, retire, jump); } catch (error) {
-        if (error !== RACED && error !== LATE) throw error;
+        if (error !== RACED) throw error;
         last = await load(storage); // another panel was first
         data = last.data ?? data;
       }
@@ -280,6 +281,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   }
   if (lost) await tellLost(data, lost, unread).catch(() => {});
 
+  const lists = new Map(); // see savesIn
   const mine = new Set([last.head?.check, ...(last.head?.past ?? [])]); // heads whose changes are in this panel
   let next = 0;
   let pending;
@@ -299,7 +301,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   }
   // What another panel saved while this one wrote its head: it was written over. began: when this one did.
   async function writtenOver(began) {
-    for (const one of await savesIn(storage)) if (!mine.has(one.check) && one.time >= began) {
+    for (const one of await savesIn(storage, lists)) if (one.time >= began && !mine.has(one.check)) {
       const found = await read(storage, one);
       if (found) return { ...found, at: await getHead(storage, HEAD), failed: one.revision };
     }
@@ -332,6 +334,10 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         began = Date.now();
         last = await write(storage, last, job.parts, retire, jump, ({ check }) => { mine.add(check); job.log?.wrote(mark, check); });
         if (!job.log) return;
+        if (last.late) {
+          const over = await writtenOver(began);
+          if (over) { last = over; throw OVER; }
+        }
         // One that asked just before this was written may write over it. Panels hear the same things at the same moment, so
         // each waits for a time of its own.
         await new Promise((done) => setTimeout(done, 80 + Math.random() * 200));
@@ -339,15 +345,14 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         done();
         return true; // the head is the one written here
       } catch (error) {
-        if ((error !== RACED && error !== LATE) || tries === 1) throw error;
-        last = error === LATE && job.log ? await writtenOver(began) : null;
+        if ((error !== RACED && error !== OVER) || tries === 1) throw error;
+        if (error === RACED) last = null;
       }
     }
   }
 
   // Takes away saves that newer ones go on from, and pages that no save needs.
   // head: the one in storage, when it was looked at just now.
-  const lists = new Map(); // save to its list, which never changes
   let swept = 0;
   async function sweep(head) {
     const time = performance.now();

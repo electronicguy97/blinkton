@@ -49,7 +49,8 @@ const NOTE = fields({
   at: only(number), from: only(number), n: only(whole), count: only((n) => whole(n) && n > 1), pane: only(text), outcome: only(maybe(text)), with: texts,
   works: only((list) => Array.isArray(list) && list.length > 0 && list.every(work)), mixed: only((is) => is === true), counted: only((is) => is === true),
 });
-const notes = each(NOTE, ['at']);
+// 0.1 could keep one without its time.
+const notes = each((value) => { const note = NOTE(value); return note && !('at' in note) && 'outcome' in note ? { ...note, at: note.from ?? Date.now() } : note; }, ['at']);
 const RESIDENT = {
   id: only((id) => /^r\d+$/.test(id)), home: only(maybe(text)), name: only(maybe(text)), nick: only(text), team: only(text), auto: only(text), spot: only(text), look: only(record), helped: texts, notes,
   leaning: only((one) => record(one) && maybe(text)(one.team) && number(one.at)), away: only((is) => typeof is === 'boolean'), left: only((is) => is === true), bot: only((is) => is === true), near: only((is) => is === true), chosen: only((is) => is === true),
@@ -57,7 +58,7 @@ const RESIDENT = {
 const numbers = mapOf(number);
 const VILLAGE = fields({
   next: only((n) => whole(n) && n > 0), cleared: only(whole), shown: only(whole), note: only(whole), heard: only(number), counted: only(number), countedAt: only(number), firstHeard: only(number), day: only(text), opened: only(text),
-  seen: eachOf(fields({ at: only(number), since: only(number) }), ['at']), residents: each(fields(RESIDENT), ['id']), put: texts, moves: texts, lots: texts, missed: listOf(number), ties: numbers, flowers: numbers, things: mapOf(text),
+  seen: eachOf(fields({ at: only(number), since: only(number), mark: only(text) }), ['at']), residents: each(fields(RESIDENT), ['id']), put: texts, moves: texts, lots: texts, missed: listOf(number), ties: numbers, flowers: numbers, things: mapOf(text),
   teams: eachOf(fields({ roof: only(whole), name: only(text), after: only(text) })), pairs: eachOf((pair) => (record(pair) && number(pair.asks) ? { ...pair, talk: number(pair.talk) ? pair.talk : 0, at: number(pair.at) ? pair.at : 0 } : undefined)),
   beds: (value) => (Array.isArray(value) ? value.map((bed) => (record(bed) && text(bed.colour) && text(bed.day) ? bed : null)) : undefined),
   guests: (value) => (record(value) ? { ...fields({ came: only(number), checked: only(number) })(value), here: each(fields({ id: only(text), at: only(text), since: only(number), seen: only(number) }), ['id', 'at'])(value.here) ?? [], met: eachOf(fields({ n: only(number), last: only(number), at: only(text), day: only(text) }), ['n', 'last', 'at', 'day'])(value.met) ?? {} } : undefined),
