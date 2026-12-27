@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { migrate } from '../panel/migrate.mjs';
-import { openStore } from '../panel/store.mjs';
+import { openStore as openAnywhere } from '../panel/store.mjs';
+
+const openStore = (storage) => openAnywhere(storage, () => 0); // revisions that can be told in advance
 
 // Load the release, including its imports, without a second checkout.
 const modules = new Map();
@@ -252,14 +254,36 @@ export default (test) => {
     const waiting = [];
     for (let n = 1; n <= 500; n += 1) {
       store.data.cleared = n;
-      waiting.push(store.save(store.data).then(() => assert.equal(storage.values['v2.head'].revision, n === 1 ? 1 : 2)));
+      waiting.push(store.save(store.data).then(() => assert.equal(saved.length, n === 1 ? 1 : 2)));
     }
     store.data.cleared = 501;
     assert.deepEqual(saved, [1]);
     await Promise.all(waiting);
     assert.deepEqual(saved, [1, 500]);
     assert.ok(times[1] - times[0] >= 990);
-    assert.equal(storage.calls.length, 17);
+    assert.equal(storage.calls.length, 18);
     assert.equal((await read(storage)).cleared, 500);
+  });
+
+  test('패널이 두 곳에 열려 함께 저장해도 둘 중 하나가 온전히 남는다', async () => {
+    let seed = 1;
+    const some = (n) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+    const slow = (storage) => Object.fromEntries(['get', 'set', 'delete'].map((name) => [name, async (...args) => {
+      for (let i = some(14); i > 0; i -= 1) await new Promise(setImmediate);
+      return storage[name](...args);
+    }]));
+    for (let n = 1; n <= 400; n += 1) {
+      const storage = memory();
+      const first = await openStore(storage);
+      await first.save(first.data);
+      const stores = [await openAnywhere(slow(storage)), await openAnywhere(slow(storage))];
+      await Promise.allSettled(stores.map((store, i) => {
+        store.data.cleared = i + 1;
+        store.data.seen = { [`chat ${i + 1}`]: 1 };
+        return store.save(store.data);
+      }));
+      const { cleared, seen } = await read(storage).catch((error) => assert.fail(`${n}번째에 ${error.message}`));
+      assert.ok(cleared > 0 && seen[`chat ${cleared}`], `${n}번째에 ${cleared}, ${JSON.stringify(seen)}`);
+    }
   });
 };

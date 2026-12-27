@@ -142,7 +142,7 @@ export default (test, openPage) => {
     await page.press('[data-tab="setup"]');
     await page.press('[data-choice="fast"]');
     const seen = [];
-    for (const minute of [0, 14, 15, 19, 20, 29]) seen.push(await page.evaluate(`(() => { shift = 0; shift = ${minute} * 60000 + 1000 - Date.now() % 1800000; fake.lost(${minute % 2 === 0}); fake.lost(${minute % 2 !== 0}); return document.querySelector('.panel').dataset.hour; })()`));
+    for (const minute of [0, 14, 15, 19, 20, 29]) seen.push(await page.evaluate(`(async () => { shift = 0; shift = ${minute} * 60000 + 1000 - Date.now() % 1800000; fake.lost(${minute % 2 === 0}); fake.lost(${minute % 2 !== 0}); await new Promise((done) => setTimeout(done)); return document.querySelector('.panel').dataset.hour; })()`));
     check(seen.join() === 'day,day,dusk,dusk,night,night', `하늘이 ${seen}`);
     await page.go('demo/index.html');
     await page.press('[data-tab="setup"]');

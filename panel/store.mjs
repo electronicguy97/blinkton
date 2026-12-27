@@ -124,8 +124,8 @@ async function load(storage) {
   return {};
 }
 
-async function write(storage, last, parts, retired) {
-  const revision = Math.max(last.head?.revision ?? 0, last.failed ?? 0) + 1;
+async function write(storage, last, parts, retired, jump) {
+  const revision = Math.max(last.head?.revision ?? 0, last.failed ?? 0) + 1 + jump();
   const pages = {};
   const head = { version: 2, revision, pages: {}, sums: {} };
   const changed = [];
@@ -160,7 +160,8 @@ async function write(storage, last, parts, retired) {
   return { head, backup, pages, parts };
 }
 
-export async function openStore(bridge) {
+// jump: a panel can be open in two places. Revisions that jump by chance keep one from writing into the pages of the other.
+export async function openStore(bridge, jump = () => Math.floor(Math.random() * 1e6)) {
   const storage = paced(bridge);
   const retired = new Set();
   let last = await load(storage);
@@ -173,7 +174,7 @@ export async function openStore(bridge) {
       data = migrate(saved);
       const parts = split(data);
       checkMigration(saved, join(parts));
-      last = await write(storage, last, parts, retired);
+      last = await write(storage, last, parts, retired, jump);
     }
   }
 
@@ -192,7 +193,9 @@ export async function openStore(bridge) {
         last ??= await load(storage);
         if (!same(writing.parts, last.parts)) {
           next = performance.now() + 1000;
-          last = await write(storage, last, writing.parts, retired);
+          // Another panel may have saved since. Go on from what is there now.
+          if (last.head && JSON.stringify(await storage.get(HEAD)) !== JSON.stringify(last.head)) last = await load(storage);
+          last = await write(storage, last, writing.parts, retired, jump);
         }
         for (const name of retired) {
           await storage.delete(name);

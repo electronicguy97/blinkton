@@ -25,7 +25,7 @@ const STAND_IN = (more = '') => `{
 }`;
 const row = (sessionId, state, stateStartedAt) => ({ terminalId: null, title: TITLE, agent: 'claude', state, stateStartedAt, sessionId, task: { title: TITLE } });
 const seen = (page) => page.evaluate(`[...document.querySelectorAll('.home')].map((h) => h.querySelector('.plate').textContent + ':' + h.className.split('is-')[1]).join()`);
-const notes = (page, outcomes) => page.until(`savedVillage().then((v) => v.residents.flatMap((r) => r.notes.map((n) => n.outcome)).join() === '${outcomes}')`, `저장된 쪽지가 ${outcomes}와 다릅니다`);
+const notes = async (page, outcomes) => { const kept = (await page.town()).residents.flatMap((r) => r.notes.map((n) => n.outcome)).join(); check(kept === outcomes, `저장된 쪽지가 ${kept}`); };
 
 export default (test, openPage) => {
   test('Orca의 알림으로 불, 두드리기, 쪽지가 바뀌고 봇을 열면 이름이 붙는다', async () => {
@@ -170,9 +170,10 @@ export default (test, openPage) => {
   test('차례를 기다리던 집을 지우면 묻지 않고, 되살아나지 않는다', async () => {
     const page = await openPage('tests/statuses.html', { before: STAND_IN(`const real = orca.host.call; window.held = []; orca.host.call = async (...a) => { const answer = structuredClone(await real(...a)); if (window.slow) await new Promise((r) => { held.push(r); }); return answer; };`) });
     await page.evaluate(`look('identity:1', '작업'); tell('identity:1', 's1', 'working'); tell('identity:1', 's1', 'done', { outcome: 'success' }); look('folder:1', '대장'); localStorage.setItem('running', JSON.stringify({ 'folder:1': [], 'identity:1': [${JSON.stringify(row('s1', 'waiting', 1))}] }))`);
-    await page.evaluate(`new Promise((done) => setTimeout(done, 100))`);
+    await page.town();
     await page.cdp('Page.addScriptToEvaluateOnNewDocument', { source: 'window.slow = true;' });
     await page.go('tests/statuses.html');
+    await page.until('asked.length > 0', '묻지 않습니다');
     const first = await page.evaluate(`asked[0].split(' ')[1]`);
     const other = first === 'folder:1' ? 'identity:1' : 'folder:1';
     await page.evaluate(`running['${other}'] = [${JSON.stringify(row('s1', 'waiting', 1))}]; emit('workspace.removed', { workspaceId: 'x', workspaceListId: '${other}', kind: 'worktree', path: '' }); slow = false; held.forEach((go) => go()); new Promise((done) => setTimeout(done, 200))`);
