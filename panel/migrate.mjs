@@ -58,7 +58,7 @@ const RESIDENT = {
 const numbers = mapOf(number);
 const VILLAGE = fields({
   next: only((n) => whole(n) && n > 0), cleared: only(whole), shown: only(whole), note: only(whole), heard: only(number), counted: only(number), countedAt: only(number), firstHeard: only(number), day: only(text), opened: only(text),
-  seen: eachOf(fields({ at: only(number), since: only(number), began: only(number), mark: only(text) }), ['at']), residents: each(fields(RESIDENT), ['id']), put: texts, moves: texts, lots: texts, missed: listOf(number), ties: numbers, flowers: numbers, things: mapOf(text),
+  seen: eachOf(fields({ at: only(number), since: only(number), began: only(number), mark: only(text), open: only((is) => is === true), vague: only((is) => is === true), listed: only((is) => is === true), unknown: only((is) => is === true) }), ['at']), residents: each(fields(RESIDENT), ['id']), put: texts, moves: texts, lots: texts, missed: listOf(number), ties: numbers, flowers: numbers, things: mapOf(text),
   teams: eachOf(fields({ roof: only(whole), name: only(text), after: only(text) })), pairs: eachOf((pair) => (record(pair) && number(pair.asks) ? { ...pair, talk: number(pair.talk) ? pair.talk : 0, at: number(pair.at) ? pair.at : 0 } : undefined)),
   beds: (value) => (Array.isArray(value) ? value.map((bed) => (record(bed) && text(bed.colour) && text(bed.day) ? bed : null)) : undefined),
   guests: (value) => (record(value) ? { ...fields({ came: only(number), checked: only(number) })(value), here: each(fields({ id: only(text), at: only(text), since: only(number), seen: only(number) }), ['id', 'at'])(value.here) ?? [], met: eachOf(fields({ n: only(number), last: only(number), at: only(text), day: only(text) }), ['n', 'last', 'at', 'day'])(value.met) ?? {} } : undefined),

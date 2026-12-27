@@ -236,6 +236,7 @@ export function createVillage(data = emptyVillage()) {
     else resident.helped = both(resident.helped, [id]);
   }
 
+  // In data.seen, beside that: began: when the work it is at began, or the last one, open: one began before that and nobody told its end.
   // What is known of the last work of an agent that ended, or null: { since: when, mark, vague: only when that was heard,
   // began: when it began, listed: a list told it first and there is no note, unknown: nobody told how it ended }.
   function endOf(before, key, blank) {
@@ -269,13 +270,13 @@ export function createVillage(data = emptyVillage()) {
       if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
     };
     if (state !== 'done') {
-      if (!(again && before?.at > reported)) keep({ done: false, ...(since != null && { began: since }) }, end ?? {});
+      if (!(again && before?.at > reported)) keep({ done: false, ...(since != null && { began: since }), ...((before?.open || (before && !before.done && since !== before.began)) && { open: true }) }, end ?? {});
       return;
     }
     const isLate = Boolean(before) && !before.done && since != null && since < before.began; // the next work of the agent began already
     const isSame = (before?.done || isLate) && isAbout(end, since, reported); // otherwise it is the work the agent is at
     const mark = isSame ? end.mark : markOf(key, since ?? (listed && before ? `after ${before.at}` : reported));
-    const run = { done: isLate ? before.done : true, ...(before?.began !== undefined && { began: before.began }) };
+    const run = { done: isLate ? before.done : true, ...(before?.began !== undefined && { began: before.began }), ...(before?.open && { open: true }) };
     const told = { since: isSame && (since == null || !end.vague) ? end.since : since ?? reported, mark, vague: since == null && (!isSame || end.vague) };
 
     // A list told that it ended, and now it is known how.
@@ -308,8 +309,8 @@ export function createVillage(data = emptyVillage()) {
     let isNew;
     if (isSame) isNew = Boolean(end.listed) && isFresh; // at the start a list can come before the event, and nothing was made of it yet
     else if (!before) isNew = since != null && isFresh;
-    else if (isLate || isOlder) isNew = isFresh && !isPut(mark) && !notes.some((note) => marksOf(note).includes(mark));
-    else isNew = !before.done || (since != null && since > before.at + SLACK);
+    else if (isLate || isOlder) isNew = (isFresh || Boolean(before.open)) && !isPut(mark) && !notes.some((note) => marksOf(note).includes(mark));
+    else isNew = !before.done || (since != null && since > end.since);
     // An older one that is told once more changes nothing.
     if (!isOlder && (isSame || isNew || !before)) keep(run, { ...told, listed: listed && (!before || (isSame && end.listed)), unknown: !outcome && (isNew || (isSame && end.unknown)) });
     if (!isNew || outcome === 'superseded') return;

@@ -532,17 +532,24 @@ export default (test, openPage) => {
     const wrongs = [];
     let ways = 0;
     // The first work ends at T, the second one begins and ends after it. Of both the event comes, and a list may.
-    for (const gap of [100, 3000, 15000]) for (const [first, second] of [['failed', 'done'], ['done', 'failed'], ['failed', 'stopped'], ['stopped', 'failed']]) {
-      const [began, ended] = [T + gap, T + gap + 5000];
+    for (const gap of [100, 3000, 15000]) for (const takes of [2400, 5000, 90000]) for (const [first, second] of [['failed', 'done'], ['done', 'failed'], ['failed', 'stopped'], ['stopped', 'failed']]) {
+      await new Promise(setImmediate); // others run beside this
+      const [began, ended] = [T + gap, T + gap + takes];
       const event = (state, since, at, more) => ({ kind: 'agent', at, event: { home: 'A', key: 's', pane: state === 'done' ? more.pane : 'p1', state, since, at, ...more } });
       const list = (state, since, at) => ({ kind: 'roster', at, event: { key: 's', state, since, at: since ?? at } });
-      for (const start of [true, false]) for (const next of [true, false]) for (const lists of [[], [1], [2], [3], [1, 3], [2, 3]]) for (const noTime of ['', 'first list', 'second list', 'first event', 'second event']) for (const late of [0, gap + 60]) {
-        if (!start && !lists.includes(1) && late) continue; // nothing tells that there was a first one before the second began
-        if (late && !next && !lists.includes(2)) continue; // it is not late when nobody knows of the next one
-        if (noTime === 'first event' && (late || (!start && !lists.includes(1)))) continue; // nobody can say which one it is about, or whether it is old
-        if (!next && noTime.startsWith('second') && gap < 15000) continue; // and here neither
-        if (!next && noTime.startsWith('first') && gap < 3000) continue;
-        if (!next && noTime.startsWith('second')) continue;
+      for (const start of [true, false]) for (const next of [true, false]) for (const lists of [[], [1], [2], [3], [1, 3], [2, 3]]) for (const noTime of ['', 'first list', 'second list', 'first event', 'second event']) for (const late of [0, 500, gap + 60, 61000]) {
+        const isMet = start || lists.includes(1); // before its result comes
+        const isNext = next || lists.includes(2);
+        // Only what nobody can know is left out. A result without a time, of an agent that was never heard of: it may be old.
+        if (noTime === 'first event' && !isMet) continue;
+        // One that comes when the next work has begun may be about that one.
+        if (noTime === 'first event' && T + 40 + late >= began) continue;
+        // The second result, when nothing told that there was a second work: it may be the first one told again.
+        if (noTime === 'second event' && !isNext && !lists.includes(3)) continue;
+        // One that comes a minute late, when nobody saw this work run: it may be old. Or when the next one is not known either.
+        if (late === 61000 && !(start && isNext)) continue;
+        // Two things wrong at once: no time in the list, and the result a minute late.
+        if (noTime === 'first list' && lists.includes(1) && late === 61000) continue;
         const all = [
           start && event('work', T - 60000, T - 60000),
           lists.includes(1) && list('done', noTime === 'first list' ? null : T, T + 20),
@@ -570,11 +577,11 @@ export default (test, openPage) => {
           const want = [first, second].filter((outcome) => outcome !== 'done').sort().join();
           const got = village.notes('r1').flatMap(({ outcome, count = 1 }) => Array(count).fill(String(outcome))).sort().join();
           ways += 1;
-          if (got !== want) wrongs.push(`${got || '없음'} (바란 것 ${want}): ${JSON.stringify({ gap, start, next, lists, noTime, late, twice })}`);
-          else if (typeof twice === 'boolean' && village.data.cleared !== 2 - want.split(',').length && village.data.cleared !== 1) wrongs.push(`치운 수 ${village.data.cleared}: ${JSON.stringify({ gap, first, second, start, next, lists, noTime, late, twice })}`);
+          if (got !== want) wrongs.push(`${got || '없음'} (바란 것 ${want}): ${JSON.stringify({ gap, takes, start, next, lists, noTime, late, twice })}`);
+          else if (typeof twice === 'boolean' && village.data.cleared !== 2 - want.split(',').length) wrongs.push(`치운 수 ${village.data.cleared}: ${JSON.stringify({ gap, first, second, start, next, lists, noTime, late, twice })}`);
         }
       }
     }
-    check(ways > 1000 && !wrongs.length, `${ways}가지 가운데 ${wrongs.length}가지가 틀립니다\n    ${wrongs.slice(0, 14).join('\n    ')}`);
+    check(ways > 10000 && !wrongs.length, `${ways}가지 가운데 ${wrongs.length}가지가 틀립니다\n    ${wrongs.slice(0, 14).join('\n    ')}`);
   });
 };
