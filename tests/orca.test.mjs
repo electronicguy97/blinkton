@@ -195,6 +195,37 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('언어와 하늘을 함께 저장하지 못하면, 둘 다 저장될 때까지 알리고 다시 저장한다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`const set = orca.storage.set; window.held = {}; window.mode = 'fail';
+      orca.storage.set = (key, value) => { if (key === 'village' || mode === 'ok') return set(key, value); if (mode === 'fail') return Promise.reject(new Error('full'));
+        return new Promise((ok, no) => { held[key] = (fails) => (fails ? no(new Error('full')) : ok(set(key, value))); }); };`) });
+    const warned = async (more = '') => page.evaluate(`${more}; new Promise((done) => setTimeout(() => done(!!document.querySelector('.trouble')), 60))`);
+    const next = `tell('folder:1', 's1', 'working')`;
+    await page.press('[data-tab="setup"]');
+    check(await warned(`for (const one of ['en', 'fast']) document.querySelector('[data-choice="' + one + '"]').click()`), '알리지 않습니다');
+    check(await warned(`mode = 'hold'; ${next}`) && await warned(next), '아직 저장하는 중인데 알림이 사라집니다');
+    check(await warned('held.sky(true)') && await warned('held.language(false)'), '하늘은 저장하지 못했는데 알림이 사라집니다');
+    check(!await warned(`mode = 'ok'; ${next}`) && await page.evaluate(`localStorage.sky + localStorage.language`) === '"fast""en"', '하늘을 다시 저장하지 않습니다');
+    return page;
+  });
+
+  test('한 번 그리지 못해도 다음 분에 다시 묻는다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`window.minutes = []; window.setInterval = (job) => minutes.push(job);`) });
+    const count = await page.evaluate(`(async () => {
+      const { orcaSource } = await import('/panel/sources/orca.mjs');
+      const wait = () => new Promise((done) => setTimeout(done, 100));
+      let broken = false;
+      addEventListener('unhandledrejection', (event) => event.preventDefault());
+      minutes.length = 0; running.here = [${JSON.stringify(row('s1', 'waiting', 1))}];
+      await orcaSource(orca).start({ roster() { if (broken) throw new Error('no picture'); }, gone() {}, place() {}, agent() {} }, ['here']);
+      broken = true; minutes.forEach((job) => job()); await wait();
+      broken = false; asked.length = 0; minutes.forEach((job) => job()); await wait();
+      return asked.length;
+    })()`);
+    check(count === 1, `다음 분에 ${count}번 묻습니다`);
+    return page;
+  });
+
   test('저장된 언어가 모르는 값이어도 패널이 열린다', async () => {
     for (const word of ['"constructor"', '"__proto__"', '"fr"', '{"toString":null}', '7']) {
       const page = await openPage('panel/index.html', { language: null, before: `localStorage.setItem('language', '${word}'); ${STAND_IN(`orca.plugin = { request: async () => [] };`)}` });

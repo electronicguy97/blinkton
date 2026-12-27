@@ -23,15 +23,14 @@ export async function startApp(root, source, storage) {
   let sky = await storage.get('sky') === 'fast' ? 'fast' : 'now';
   const store = await openStore(storage);
   const village = createVillage(store.data);
-  const settings = keeper(storage);
-  const unkept = new Set(); // 'town', 'settings': what could not be saved. The next change tries again.
+  const settings = keeper(storage, () => draw());
+  let unkept = false; // whether the town could not be saved. The next change tries again.
   let lost = false; // the source tries again on its own
   let told = !source.letters; // whether the source said what is on the way. Until then nobody knows.
   // A file dropped beside its place must not open in the panel.
   for (const kind of ['dragover', 'drop']) addEventListener(kind, (event) => event.preventDefault());
 
-  const saving = (what, done) => done.then(() => { if (unkept.delete(what)) draw(); }, () => { if (!unkept.has(what)) { unkept.add(what); draw(); } });
-  const keep = (key, value) => saving('settings', settings.keep(key, value).then(() => { if (settings.waits()) throw new Error('another one waits'); }));
+  const saved = (is) => { if (unkept === is) { unkept = !is; draw(); } };
   const changing = (change) => (...args) => { const result = change(...args); show(); return result; };
   const view = createView(root, {
     // The chat of a bot in Orca, or where this source cannot open it, its page. pane: where the work of a note was done,
@@ -60,11 +59,11 @@ export async function startApp(root, source, storage) {
     undo: changing(village.undo),
     moveSeen: changing(village.moveSeen),
     paperRead: changing(village.paperRead),
-    sky(way) { sky = way; keep('sky', sky); draw(); },
+    sky(way) { sky = way; settings.keep('sky', sky); draw(); },
     speak(wanted) { // with nothing else changed
       speak(wanted);
       first = false;
-      keep('language', language);
+      settings.keep('language', language);
       show();
     },
   });
@@ -73,7 +72,7 @@ export async function startApp(root, source, storage) {
     const talks = village.talks();
     view.update({
       hour: hourOf(new Date(), sky === 'fast'), sky, first, cleared: village.data.cleared,
-      troubles: [unkept.size && 'notKept', lost && 'lost'].filter(Boolean),
+      troubles: [(unkept || settings.failed()) && 'notKept', lost && 'lost'].filter(Boolean),
       people: village.people(), teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
     });
     clearTimeout(soon);
@@ -81,8 +80,8 @@ export async function startApp(root, source, storage) {
   }
   function show() {
     draw();
-    if (unkept.has('settings')) saving('settings', settings.again());
-    saving('town', store.save(village.data));
+    settings.again();
+    store.save(village.data).then(() => saved(true), () => saved(false));
   }
   const report = Object.fromEntries(['agent', 'roster', 'place', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
   const { letters } = report;

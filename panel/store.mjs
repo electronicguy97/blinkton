@@ -30,8 +30,10 @@ export async function openStore(storage) {
 }
 
 // Keeps single values. The last wish for a key is the one that stays, however slow or in vain the writes before it were.
-export function keeper(storage) {
+// changed() is called after every write, so whoever shows failed() can look again.
+export function keeper(storage, changed) {
   const wishes = new Map(); // key to a value that is not saved yet
+  const failed = new Set(); // keys that could not be saved, until they are
   const busy = new Set();
   const keep = async (key) => {
     if (busy.has(key)) return;
@@ -42,11 +44,14 @@ export function keeper(storage) {
         await storage.set(key, value);
         if (wishes.get(key) === value) wishes.delete(key);
       }
-    } finally { busy.delete(key); }
+      failed.delete(key);
+    } catch { failed.add(key); }
+    busy.delete(key);
+    changed();
   };
   return {
-    keep(key, value) { wishes.set(key, value); return keep(key); },
-    again: () => Promise.all([...wishes.keys()].map(keep)), // whatever could not be saved
-    waits: () => wishes.size > 0,
+    keep(key, value) { wishes.set(key, value); keep(key); },
+    again() { for (const key of failed) keep(key); },
+    failed: () => failed.size > 0,
   };
 }

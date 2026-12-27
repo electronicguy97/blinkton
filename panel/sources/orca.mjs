@@ -21,9 +21,10 @@ export function whileSeen(job) {
   setInterval(async () => {
     if (waits) return;
     waits = true;
-    await seen();
-    await job();
-    waits = false;
+    try {
+      await seen();
+      await job();
+    } finally { waits = false; } // whatever went wrong, the next minute tries again
   }, EVERY);
 }
 
