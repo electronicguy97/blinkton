@@ -419,7 +419,7 @@ export default (test, openPage) => {
     await page.evaluate('arrive()');
     await page.until(`document.querySelectorAll('.talk.is-wait').length === 2`, '기다리는 답이 편지 탭에 없습니다');
     await page.press('[data-tab="village"]');
-    check(await page.evaluate(`document.querySelector('[data-bot="r1"] .badge').textContent`) === '2', '골목의 수가 편지 탭과 다릅니다');
+    check(await page.evaluate(`document.querySelector('[data-bot="r1"]').getAttribute('aria-label').match(/기다리는 중/g).length`) === 2, '동네에서 읽어 주는 답의 수가 편지 탭과 다릅니다');
     return page;
   });
 

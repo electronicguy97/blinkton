@@ -84,17 +84,22 @@ export default (test, openPage) => {
     check(village.ties().map(({ a, b }) => a + b).join() === 'r1r2,r2r3', '남은 쪽지가 누구와의 일인지 잊었습니다');
   });
 
-  for (const width of [219, 350, 500]) test(`줄과 쪽지가 그려지고 상대의 얼굴이 보인다 (폭 ${width})`, async () => {
+  for (const width of [219, 350, 500]) test(`편지가 오가는 동안에도 봇의 얼굴과 두드림 표시는 가려지지 않는다 (폭 ${width})`, async () => {
     const page = await openPage('demo/index.html', { width, still: true });
     const send = (list) => page.evaluate(`fake.letters(${list}.map(([n, from, to, kind, ago, of]) => ({ n, id: 'm' + n, from: 'home-' + from, to: 'home-' + to, kind, at: Date.now() - ago, of: 'm' + of })))`);
-    check(await page.evaluate(`!document.querySelector('.letter') && [...document.querySelectorAll('.badge')].every((b) => b.hidden)`), '오간 적 없는데 쪽지가 있습니다');
+    check(await page.evaluate(`!document.querySelector('.letter')`), '오간 적 없는데 쪽지가 있습니다');
     await send(`[[1, 0, 1, 'ask', 60000], [2, 0, 4, 'ask', 0], [3, 3, 5, 'ask', 60000], [4, 5, 3, 'answer', 0, 3]]`);
-    check(await page.evaluate(`[...document.querySelectorAll('.letter')].map((l) => l.className).join()`) === 'letter is-send is-dog,letter is-reply is-dog', '줄 위의 쪽지가 틀립니다');
+    check(await page.evaluate(`[...document.querySelectorAll('.letter')].map((l) => l.className).join()`) === 'letter is-send,letter is-reply', '줄 위의 쪽지가 틀립니다');
     const label = (id) => page.evaluate(`document.querySelector('[data-bot="${id}"]').getAttribute('aria-label')`);
     check(await label('r1') === '대장, 일하는 중, 별이의 답을 기다리는 중, 까치에게 맡기는 중', `맡긴 봇의 설명이 ${await label('r1')}`);
     check(await label('r4') === '도장이, 쉬는 중, 있는 곳: 광장, 훈장님의 답이 오는 중' && await label('r2') === '별이, 일하는 중, 대장의 일을 맡고 있음', '받은 봇의 설명이 틀립니다');
-    check(await page.text('[data-bot="r1"] .badge') === '2' && await page.evaluate(`document.querySelectorAll('.badge:not([hidden]) canvas').length`) === 4, '상대의 얼굴이나 수가 없습니다');
-    check(await page.evaluate(`[...document.querySelectorAll('.badge:not([hidden])')].every((b) => { const [x, w] = [b.getBoundingClientRect(), b.parentNode.getBoundingClientRect()]; return x.left >= w.left - 1 && x.right <= w.right; })`), '얼굴 표시가 옆 창문에 걸칩니다');
+    check(await page.evaluate(`document.querySelector('[data-bot="r1"]').title`) === '대장\n편지 주고받는 중: 별이, 까치', `맡긴 봇의 이름표가 ${await page.evaluate(`document.querySelector('[data-bot="r1"]').title`)}`);
+    // Whatever is drawn over a window leaves the middle of it, where the face is, and the sign of who waits.
+    const covered = await page.evaluate(`(() => { const box = (n) => n.getBoundingClientRect(); const over = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+      const things = [...document.querySelectorAll('.letter, .note:not([hidden]), .bird:not([hidden])')];
+      return [...document.querySelectorAll('.pane')].filter((p) => { const b = box(p); const face = { left: b.left + b.width * 0.25, right: b.right - b.width * 0.25, top: b.top + b.height * 0.15, bottom: b.bottom - b.height * 0.3 }; return things.some((n) => over(box(n), face)); }).length
+        + [...document.querySelectorAll('.knock')].filter((k) => k.getClientRects().length && [...document.querySelectorAll('.letter, .note')].some((n) => n.getClientRects().length && over(box(n), box(k)))).length; })()`);
+    check(covered === 0, `얼굴이나 두드림 표시가 ${covered}곳에서 가려집니다`);
     const out = await page.evaluate(`[...document.querySelectorAll('.letter')].some((l) => { const b = l.getBoundingClientRect(); return b.left < 0 || b.right > innerWidth || !b.width; })`);
     check(!out, '쪽지가 화면 밖에 있습니다');
     await page.noSideScroll('골목');
@@ -102,7 +107,7 @@ export default (test, openPage) => {
     await page.evaluate(`window.kept = document.querySelector('.letter'), fake.agent({ home: 'home-2', key: 'agent-2', state: 'work', since: 1, at: 1 })`);
     check(await page.evaluate('kept.isConnected'), '상태가 바뀔 뿐인데 쪽지를 다시 그립니다');
     await send('[]');
-    check(await page.evaluate(`!document.querySelector('.letter') && !document.querySelector('.roads canvas') && [...document.querySelectorAll('.badge')].every((b) => b.hidden)`), '끝난 뒤에도 줄이 남습니다');
+    check(await page.evaluate(`!document.querySelector('.letter') && !document.querySelector('.roads canvas')`), '끝난 뒤에도 줄이 남습니다');
     return page;
   });
 
@@ -126,14 +131,14 @@ export default (test, openPage) => {
     const page = await openPage('demo/index.html?bots=12', { width: 219, height: 700 });
     const send = (list) => page.evaluate(`fake.letters(${JSON.stringify(list)}.map(([n, from, to, kind, ago, of]) => ({ n, id: 'm' + n, from: 'home-' + from, to: 'home-' + to, kind, at: Date.now() - ago, of: 'm' + of })))`);
     await send([[1, 0, 11, 'ask', 0]]);
-    const dog = () => page.evaluate(`(() => { const d = document.querySelector('.is-dog'); return [d.classList.contains('is-walking'), d.getAnimations().length, d.querySelector('canvas').width]; })()`);
+    const dog = () => page.evaluate(`(() => { const d = document.querySelector('.letter'); return [d.classList.contains('is-walking'), d.getAnimations().length, d.querySelector('canvas').width]; })()`);
     check((await dog()).join() === 'true,1,40', `강아지가 ${await dog()}`);
-    await page.evaluate(`document.querySelector('.is-dog').getAnimations()[0].finish(); new Promise((done) => setTimeout(done, 50))`);
+    await page.evaluate(`document.querySelector('.letter').getAnimations()[0].finish(); new Promise((done) => setTimeout(done, 50))`);
     check((await dog()).join() === 'false,0,20', '다 온 뒤에도 걷습니다');
-    const near = await page.evaluate(`(() => { const [d, w] = ['.is-dog', '[data-bot="r12"]'].map((one) => document.querySelector(one).getBoundingClientRect()); return Math.abs(d.left + d.width / 2 - w.left - w.width / 2) < 40 && d.top > w.top; })()`);
+    const near = await page.evaluate(`(() => { const [d, w] = ['.letter', '[data-bot="r12"]'].map((one) => document.querySelector(one).getBoundingClientRect()); return Math.abs(d.left + d.width / 2 - w.left - w.width / 2) < 40 && d.top > w.top; })()`);
     check(near, '받는 집 앞에 있지 않습니다');
     await send([[1, 0, 11, 'ask', 0], [2, 1, 10, 'ask', 0], [3, 2, 9, 'ask', 0], [4, 3, 8, 'ask', 0], [5, 4, 7, 'ask', 60000]]);
-    check(await page.evaluate(`[document.querySelectorAll('.is-dog').length, document.querySelectorAll('.roads canvas').length].join()`) === '3,5', '강아지나 길돌의 수가 틀립니다');
+    check(await page.evaluate(`[document.querySelectorAll('.letter').length, document.querySelectorAll('.roads canvas').length].join()`) === '3,5', '강아지나 길돌의 수가 틀립니다');
     await page.press('[data-tab="mail"]');
     await page.press('.talk .wide');
     const shown = await page.evaluate(`(() => { const road = document.querySelector('.is-shown'); const b = document.activeElement.getBoundingClientRect(); return [document.querySelectorAll('.is-shown').length, !!road, document.activeElement.dataset.bot, b.top > 0 && b.bottom < innerHeight].join(); })()`);

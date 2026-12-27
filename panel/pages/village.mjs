@@ -1,10 +1,10 @@
 // The village: one road from the square down, past the houses and the places that grew between them. A window shows what
 // its bot does, and who rests sits outside.
 import { BAYER, Canvas, RAMP } from '../art/engine.mjs';
-import { CUPS, GLASS, PIN } from '../art/icons.mjs';
+import { CUPS, GLASS } from '../art/icons.mjs';
 import { drawEmpty, EMPTY_H, EMPTY_W, NOTES } from '../art/notes.mjs';
 import { drawCovered, drawHouses, drawPavement, drawPlace, drawSteps, drawStones, LOW, PLACE_H, PLACE_W, SIGN, SPOTS, squareSpots, STEP, stepsAt, village as plot, way } from '../art/road.mjs';
-import { drawSquare, spots, SQUARE_H } from '../art/square.mjs';
+import { BIRD_H, BIRD_W, drawBird, drawSquare, PERCH, spots, SQUARE_H } from '../art/square.mjs';
 import { drawRopes, PATH, PLATE_H, ropeColour } from '../art/street.mjs';
 import { drawGround, HOURS, LOT_W } from '../art/town.mjs';
 import { BOT_H, BOT_W, DOG_H, DOG_W, drawAway, drawBot, drawDog } from '../art/villager.mjs';
@@ -14,7 +14,7 @@ import { CUP, LANTERNS, together } from '../rules.mjs';
 import { walk } from '../walk.mjs';
 import { language, t } from '../words.mjs';
 import { minutes } from './notes.mjs';
-import { board, placeCard } from './square.mjs';
+import { board, greeting, placeCard, taken } from './square.mjs';
 import { teamCard } from './team.mjs';
 
 const MANY = 6; // with more bots there is a row to find one
@@ -27,15 +27,6 @@ export const REPLY = ['ooooooooooo', 'owwwwwwwnwo', 'owwwwwwnnwo', 'ownwwwnnwwo'
 
 // How many Korean letters wide a name is. Four fit a plate, and five when they stand close.
 const broad = (name) => [...name].reduce((sum, letter) => sum + (letter > '\u2e80' ? 1 : 0.6), 0);
-
-// The first part of a way, up to so much of its length.
-function part(points, much) {
-  const long = points.slice(1).map(([x, y], i) => Math.abs(x - points[i][0]) + Math.abs(y - points[i][1]));
-  let left = long.reduce((sum, one) => sum + one, 0) * much;
-  const out = [points[0]];
-  for (let i = 0; i < long.length && left > 0; left -= long[i], i += 1) out.push(points[i + 1].map((v, axis) => Math.round(points[i][axis] + (v - points[i][axis]) * Math.min(1, left / (long[i] || 1)))));
-  return out;
-}
 
 const url = (canvas) => `url(${canvas.toDataURL()})`;
 const kept = {}; // hour to its sky, the grass around everything and the lawn of a row of places
@@ -80,13 +71,17 @@ export function village(ui) {
   const land = el('div', 'land');
   const ground = el('div', 'ground');
   const roads = el('div', 'roads'); // the ways of the letters
-  const squareBoard = button('spot', undefined, () => ui.open(board));
+  const squareBoard = button('spot', undefined, () => { const { news } = ui.state(); ui.open(board, news); ui.on.boardSeen(); });
   squareBoard.dataset.spot = 'board';
   const squareBox = button('spot', undefined, () => ui.go('mail'));
   squareBox.dataset.spot = 'box';
-  land.append(ground, squareBoard, squareBox, roads);
+  const squareDog = button('spot', undefined, () => { ui.go('notes'); ui.open(taken); });
+  squareDog.dataset.spot = 'dog';
+  const bird = el('span', 'bird');
+  land.append(ground, squareBoard, squareBox, squareDog, bird, roads);
   let tops = new Map(); // bot id to where its window was
   let watched = false; // whether somebody saw the last picture, with everybody where they belong
+  let greeted = false;
   let pointed = null; // the way somebody asked to see: 'from to'
   let unpoint;
 
@@ -103,7 +98,7 @@ export function village(ui) {
   ui.root.append(below);
   function lookBelow() {
     const edge = ui.main.getBoundingClientRect().bottom - 40;
-    const under = ui.main.contains(land) ? [...homes.values()].filter(({ window, badge }) => (!window.classList.contains('is-rest') || !badge.hidden)
+    const under = ui.main.contains(land) ? [...homes.values()].filter(({ window, talks }) => (!window.classList.contains('is-rest') || talks)
       && !window.classList.contains('is-dim') && window.getBoundingClientRect().top > edge) : [];
     under.sort((a, b) => a.window.getBoundingClientRect().top - b.window.getBoundingClientRect().top);
     below.hidden = !under.length;
@@ -121,14 +116,13 @@ export function village(ui) {
     const plate = at(el('span', 'plate'), 0, WIN_H + 3, WIN_W + 2, PLATE_H);
     const knock = at(el('span', 'knock'), WIN_W - 9, -5);
     knock.append(icon(KNOCK));
-    const badge = el('span', 'badge');
     const where = el('span', 'at'); // the name of the place it went to
-    window.append(pane, plate, knock, badge, where);
+    window.append(pane, plate, knock, where);
     sight.observe(window);
     const note = button('note', undefined, () => ui.go('notes', `[data-note="${id}"]`));
     note.dataset.open = id;
     const cup = button('note cup', undefined, () => ui.say(cup.dataset.says));
-    return { window, pane, plate, knock, badge, where, note, cup };
+    return { window, pane, plate, knock, where, note, cup, talks: false };
   }
 
   // out: the place where the bot sits outside, if it does.
@@ -140,16 +134,11 @@ export function village(ui) {
     const mine = talks.filter(({ from, to }) => from === bot.id || to === bot.id);
     const says = mine.map(({ from, to, phase }) => (from === bot.id ? t.gives[phase](by.get(to).name) : t.takes[phase](by.get(from).name)));
     home.window.setAttribute('aria-label', [out ? t.awayAt(bot.name, placeName(out)) : `${bot.name}, ${t.status[bot.status]}`, t.note[bot.note], ...says].filter(Boolean).join(', '));
-    // Who is at the other end of the rope: a face, or how many.
-    home.badge.hidden = !mine.length;
     const others = [...new Set(mine.map(({ from, to }) => (from === bot.id ? to : from)))].map((id) => by.get(id));
-    if (mine.length && changed(`badge ${bot.id}`, [others.length > 1 ? others.length : others[0].look, by.get(mine[0].from).look.colour])) {
-      home.badge.style.setProperty('--rope', `rgb(${RAMP[ropeColour(by.get(mine[0].from).look.colour)][5]})`);
-      home.badge.replaceChildren(others.length > 1 ? el('b', '', others.length) : face(others[0].look, 1));
-    }
+    home.talks = mine.length > 0;
     home.plate.textContent = bot.name;
     home.plate.classList.toggle('is-tight', broad(bot.name) > 4.6 && broad(bot.name) <= 5);
-    // The plate cuts a long name, and the badge does not say who.
+    // The plate cuts a long name, and the road does not say who writes to whom.
     home.window.title = [bot.name, others.length && t.talksWith(others.map(({ name }) => name).join(', '))].filter(Boolean).join('\n');
     home.knock.hidden = bot.status !== 'wait';
     home.where.hidden = !out;
@@ -180,8 +169,8 @@ export function village(ui) {
     if (!signs.has(team.id)) signs.set(team.id, button('sign', undefined, () => ui.openCard(teamCard, team.id)));
     const sign = at(signs.get(team.id), house.x + 4, house.y + 5, house.w - 8, 14);
     sign.dataset.team = team.id;
-    if (changed(`sign ${team.id}`, [team.name, team.hand, language])) {
-      sign.replaceChildren(...(team.hand ? [icon(PIN)] : []), el('span', '', team.name));
+    if (changed(`sign ${team.id}`, [team.name, language])) {
+      sign.replaceChildren(el('span', '', team.name));
       sign.setAttribute('aria-label', t.openTeam(team.name));
       sign.title = team.name;
     }
@@ -214,30 +203,27 @@ export function village(ui) {
       return node ?? [];
     }));
 
-    // Inside a house a letter goes along the rope. Between houses the dog carries it once, and then the stones wait alone.
+    // The dog carries a letter once, and then the stones wait alone. Inside a house the rope is enough: a letter would hide faces.
     const now = new Set();
-    let dogs = 0;
-    for (const { talk: { from, to, phase, at: sent }, points, road } of ways) if (phase !== 'wait') {
-      if (road && (dogs += 1) > DOGS) continue;
+    for (const { talk: { from, to, phase, at: sent }, points } of ways.filter(({ talk, road }) => road && talk.phase !== 'wait').slice(0, DOGS)) {
       const key = `${from} ${to} ${phase} ${sent}`;
       now.add(key);
-      const path = phase === 'reply' ? [...points].reverse() : points;
-      const [w, h] = road ? [DOG_W, DOG_H] : [11, 8];
-      const trip = (road ? path.map(([x, y]) => [x, y + 4]) : part(path, 0.7).map(([x, y]) => [x, y + 6])).map(([x, y]) => [Math.max(w / 2, Math.min(plan.width - w / 2, x)), y]);
-      const [x, y] = trip.at(-1);
+      const path = (phase === 'reply' ? [...points].reverse() : points).map(([x, y]) => [Math.max(DOG_W / 2, Math.min(plan.width - DOG_W / 2, x)), y + 4]);
+      const [x, y] = path.at(-1);
       const isNew = !letters.has(key);
       if (isNew) {
-        const node = el('span', `letter is-${phase}${road ? ' is-dog' : ''}`);
+        const node = el('span', `letter is-${phase}`);
         letters.set(key, node);
         land.append(node);
       }
-      const node = at(letters.get(key), x - w / 2, y - h, w, h);
+      const node = at(letters.get(key), x - DOG_W / 2, y - DOG_H, DOG_W, DOG_H);
       const dog = (steps) => paint(steps.map((step) => drawDog(hour, { kind: phase === 'reply' ? 'answer' : 'ask', step })), DOG_W, DOG_H, K, steps.length);
-      if (isNew || node.dataset.hour !== hour) node.replaceChildren(road ? dog([0]) : icon(phase === 'reply' ? REPLY : LETTER));
+      if (isNew || node.dataset.hour !== hour) node.replaceChildren(dog([0]));
       node.dataset.hour = hour;
       if (!isNew || behavior !== 'smooth') continue;
-      if (road) { node.replaceChildren(dog([0, 1])); node.classList.add('is-walking'); }
-      walk(node, trip, { pace: road ? 18 : 14, most: 12000 }, () => { if (road) { node.classList.remove('is-walking'); node.replaceChildren(dog([0])); } });
+      node.replaceChildren(dog([0, 1]));
+      node.classList.add('is-walking');
+      walk(node, path, { pace: 18, most: 12000 }, () => { node.classList.remove('is-walking'); node.replaceChildren(dog([0])); });
     }
     for (const [key, node] of letters) if (!now.has(key)) { node.remove(); letters.delete(key); }
   }
@@ -344,16 +330,22 @@ export function village(ui) {
       home.note.remove();
       home.cup.remove();
       homes.delete(id);
-      for (const part of ['home', 'note', 'badge', 'cup']) drawn.delete(`${part} ${id}`);
+      for (const part of ['home', 'note', 'cup']) drawn.delete(`${part} ${id}`);
     }
     for (const [id, sign] of signs) if (!lit.has(id)) { sign.remove(); signs.delete(id); drawn.delete(`sign ${id}`); }
     for (const [id, node] of places) if (!lots.some((lot) => lot.id === id)) { node.remove(); places.delete(id); drawn.delete(`place ${id}`); }
 
     const focused = land.contains(document.activeElement) ? document.activeElement : null;
     const where = spots(width);
-    at(squareBoard, ...where.board).setAttribute('aria-label', t.board);
+    const something = state.news.lots.length || state.news.asks || state.paper?.fresh;
+    at(squareBoard, ...where.board).setAttribute('aria-label', something ? `${t.board}, ${t.boardNew}` : t.board);
+    bird.hidden = !something;
+    if (changed('bird', hour)) at(bird, ...PERCH, BIRD_W, BIRD_H).replaceChildren(paint(drawBird(hour), BIRD_W, BIRD_H));
+    squareDog.hidden = !state.taken?.today;
+    at(squareDog, squareSpots(width).dog, plan.rows[0].pave + 4 - DOG_H, DOG_W, DOG_H).setAttribute('aria-label', t.dogHere);
+    if (changed('dog', hour)) squareDog.replaceChildren(paint(drawDog(hour, { kind: 'notes' }), DOG_W, DOG_H));
     at(squareBox, ...where.box).setAttribute('aria-label', t.box);
-    let before = squareBox;
+    let before = bird;
     // In the order they are seen, so the keyboard goes down the road.
     for (const row of plan.rows) for (const node of [
       ...(row.houses ?? []).flatMap((house) => {
@@ -452,7 +444,8 @@ export function village(ui) {
       update(state, here);
       return [...blocks, ['land', null, () => land], ...(here.length ? [] : [['hello', null, () => el('p', 'hello', t.hello)]])];
     },
-    after({ hour }) {
+    after({ hour, greet }) {
+      if (greet && !greeted) { greeted = true; queueMicrotask(() => ui.openCard(greeting, greet)); }
       if (land.isConnected) land.parentNode.style.background = `${scene(hour).grass} 0 0 / ${LOT_W * K}px ${GRASS * K}px`;
       const none = ui.main.querySelector('.none');
       if (none) none.hidden = [...homes.values()].some(({ window }) => !window.classList.contains('is-dim'));

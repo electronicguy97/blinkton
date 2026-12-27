@@ -1,8 +1,13 @@
 // What needs the owner: who waits for an answer, the longest first, and then what is done.
 import { CALM_H, CALM_W, drawCalm } from '../art/icons.mjs';
-import { button, el, face, paint, title } from '../parts.mjs';
+import { drawCovered, drawPlace, PLACE_H, PLACE_W } from '../art/road.mjs';
+import { BOT_H, BOT_W, DOG_H, DOG_W, drawBot, drawDog } from '../art/villager.mjs';
+import { button, el, face, icon, paint, title, told } from '../parts.mjs';
 import { goalAt } from '../rules.mjs';
 import { t } from '../words.mjs';
+import { taken } from './square.mjs';
+
+const BULB = ['.kkk.', '.yyy.', 'ywyyy', 'yyyyy', '.yyy.', '..y..'];
 
 const hour = (at) => new Date(at).toTimeString().slice(0, 5).replace(/^0/, '');
 function when(at) {
@@ -27,7 +32,6 @@ export function goal({ grown, cleared }) {
 }
 
 const bad = ({ note }) => note === 'failed' || note === 'stopped';
-const well = ({ notes }) => notes.length && notes.every(({ outcome }) => outcome === 'done'); // and not only not known
 
 export function notes(ui) {
   let door = null; // the bot whose chat the last press on the next door opened
@@ -42,7 +46,8 @@ export function notes(ui) {
     return row;
   }
 
-  function doneCard({ id, name, look, linked, notes: mine }) {
+  // helped: note to whom its work was for, in the same team.
+  function doneCard({ id, name, look, linked, notes: mine }, helped) {
     const read = [...mine]; // what comes later stays
     const node = el('div', 'done');
     node.dataset.note = id;
@@ -51,7 +56,7 @@ export function notes(ui) {
     clear.setAttribute('aria-label', `${t.clearOne}: ${name}`);
     node.append(face(look), el('span', 'what', name), clear);
     node.children[1].title = name;
-    for (const { outcome, at, from, count = 1, pane } of [...read].reverse()) {
+    for (const { n, outcome, at, from, count = 1, pane } of [...read].reverse()) {
       const said = t.outcome[outcome] ?? t.outcome.done;
       const line = button(`line is-${outcome ?? 'unknown'}`, count > 1 ? t.times(count, said) : said, () => ui.on.visit(id, pane ?? null));
       line.append(el('i', '', from ? `${when(from)}~${hour(at)}` : when(at)));
@@ -59,27 +64,62 @@ export function notes(ui) {
       if (linked) line.append(el('span', 'go', '›'));
       line.disabled = !linked; // its workspace is gone
       if (!outcome) line.append(el('small', '', t.unsure));
+      if (helped.has(n)) line.append(el('small', '', t.madeBulb(...helped.get(n))));
       node.append(line);
     }
     return node;
   }
 
+  // What came of the notes that were put away, and the way there.
+  function results({ just, lots, out, people, teams }) {
+    if (!just) return [];
+    const place = (id) => `[data-place="${id}"]`;
+    const rows = [
+      ...just.lots.map((id) => lots.find((lot) => lot.id === id)).filter((lot) => lot.full || lot.covered).map((lot) => [`just ${lot.id}`, lot.covered, () => told(
+        paint(lot.covered ? drawCovered('day') : drawPlace(lot, 'day', false, 0), PLACE_W, PLACE_H, 1), t.places[lot.id], lot.covered ? t.opensNext : t.opened, () => ui.go('village', place(lot.id)))]),
+      ...just.teams.map((id) => teams.find((team) => team.id === id)).filter(Boolean).map((team) => [`just ${team.id}`, team.name, () => told(icon(BULB), t.bulbLit(team.name), null, () => ui.go('village', `[data-team="${team.id}"]`))]),
+      ...just.bots.map((id) => people.find((bot) => bot.id === id)).filter((bot) => bot && out.has(bot.id)).map((bot) => [`just ${bot.id}`, [bot.name, bot.look, out.get(bot.id)], () => told(
+        paint(drawBot(bot.look, 'day'), BOT_W, BOT_H, 1), bot.name, t.goesOut(t.short[out.get(bot.id).place]), () => ui.go('village', `[data-bot="${bot.id}"]`))]),
+    ];
+    return rows.length ? [['just', null, () => title(t.justCleared)], ...rows] : [];
+  }
+  function undo({ n }) {
+    const node = el('div', 'undo');
+    node.setAttribute('role', 'status');
+    node.append(el('span', '', t.clearedAll(n)), button('', t.undo, () => { ui.on.undoClear(); ui.say(t.undone); }));
+    return node;
+  }
+
   return {
     className: 'list',
+    leave() { ui.on.notesLeft(); },
     blocks(state) {
-      const { people } = state;
+      const { people, back, taken: dog } = state;
       const here = people.filter(({ away }) => !away);
       const waits = here.filter(({ status }) => status === 'wait').sort((a, b) => (a.since ?? Infinity) - (b.since ?? Infinity) || 0);
       const done = here.filter(({ note }) => note).sort((a, b) => bad(b) - bad(a) || b.notes.at(-1).at - a.notes.at(-1).at);
-      const fine = done.filter(well);
+      const by = new Map(people.map((bot) => [bot.id, bot]));
+      const helped = (bot) => new Map(bot.notes.flatMap(({ n, with: others = [], counted }) => {
+        const other = !counted && bot.team && others.map((id) => by.get(id)).find((one) => one?.team === bot.team);
+        return other ? [[n, [other.name, state.teams.find(({ id }) => id === bot.team).name]]] : [];
+      }));
+      const all = done.map(({ id, notes: mine }) => [id, mine]);
+      const count = all.reduce((sum, [, mine]) => sum + mine.length, 0);
+      const spoiled = all.flatMap(([, mine]) => mine).filter(({ outcome }) => outcome === 'failed' || outcome === 'stopped').reduce((sum, { count: works = 1 }) => sum + works, 0);
+      const before = results(state);
+      const after = [
+        ...(dog ? [['dog', dog.all, () => { const row = told(paint(drawDog('day', { kind: 'notes' }), DOG_W, DOG_H), t.dogTook(dog.all), null, () => ui.open(taken)); row.classList.add('is-quiet'); return row; }]] : []),
+        ...(back ? [['undo', back, () => undo(back)]] : []),
+      ];
       const next = () => {
         const now = waits.findIndex(({ id }) => id === door);
         door = waits[(now + 1) % waits.length].id;
         ui.on.visit(door);
         ui.redraw();
       };
-      if (!waits.length && !done.length) return [['calm', null, () => calm('notes', t.calmNotes, t.calmNotesSub)]];
+      if (!waits.length && !done.length) return [...before, ['calm', null, () => calm('notes', t.calmNotes, t.calmNotesSub)], ...after];
       return [
+        ...before,
         ...(waits.length ? [['waiting', waits.map(({ id }) => id), () => {
           const head = title(t.waitHead, waits.length);
           if (waits.length > 1) head.append(button('next-door', `${t.nextDoor} ›`, next));
@@ -90,8 +130,14 @@ export function notes(ui) {
           ['finished', done.length, () => title(t.doneHead, done.length)],
           ['goal', goal(state), () => button('goal', goal(state), () => ui.go('village', `[data-place="${goalAt(state.grown)?.id}"]`))],
         ] : []),
-        ...done.map((bot) => [`done ${bot.id}`, [bot.name, bot.look, bot.linked, bot.notes, new Date().toDateString()], () => doneCard(bot)]),
-        ...(fine.length > 1 ? [['all', fine.map(({ id, notes: mine }) => [id, mine]), () => button('wide', t.clearAll, () => ui.on.clear(fine.map(({ id, notes: mine }) => [id, [...mine]])))]] : []),
+        ...done.map((bot) => [`done ${bot.id}`, [bot.name, bot.look, bot.linked, bot.notes, new Date().toDateString(), [...helped(bot)]], () => doneCard(bot, helped(bot))]),
+        ...(count > 1 ? [['all', [all, count], () => {
+          const node = el('div', 'all');
+          node.append(button('wide', t.clearAll(count), () => ui.on.clearAll(all.map(([id, mine]) => [id, [...mine]]))), ...(spoiled ? [el('p', 'soft pad', t.withBad(spoiled))] : []));
+          return node;
+        }]] : []),
+        ...(done.length ? [['reads', null, () => el('p', 'soft pad', t.readClears)]] : []),
+        ...after,
       ];
     },
   };

@@ -231,4 +231,77 @@ export default (test) => {
     village.letters([letter(10, 'a', 'b', 'ask', noon(11) + 5000)], noon(11));
     check(village.pairs()[0].asks === 2, `편지를 ${village.pairs()[0].asks}번 셉니다`);
   });
+
+  const HOUR = 60 * MIN;
+  const one = (outcome, ago, more = {}) => ({ outcome, at: noon(10) - ago, pane: 'p', ...more });
+  const old = (notes, more = {}) => createVillage({ version: 2, next: 3, seen: {}, cleared: 0, residents: ['a', 'b'].map((home, i) => ({ id: `r${i + 1}`, home, name: home, look: made().people()[i].look, notes: i ? [] : notes })), ...more });
+
+  test('강아지는 이틀이 지난 끝난 일만 거두고, 실패와 중단은 남기며, 마을은 치운 것과 똑같이 자란다', () => {
+    const village = old([one('done', 48 * HOUR, { with: ['r2'] }), one('done', 48 * HOUR - MIN), one(null, 90 * HOUR), one('failed', 900 * HOUR), one('stopped', 900 * HOUR), one('done', 72 * HOUR)]);
+    village.tick(noon(10));
+    village.collect(noon(10));
+    check(village.notes('r1').map(({ outcome }) => outcome).join() === 'done,failed,stopped', `남은 쪽지가 ${village.notes('r1').map(({ outcome }) => outcome)}`);
+    check(village.data.cleared === 3 && JSON.stringify(village.data.ties) === '{"r1 r2":1}' && village.taken(noon(10)).all === 3 && village.taken(noon(10)).today && !village.taken(noon(11)).today, '치운 것과 다르게 셉니다');
+    village.collect(noon(10));
+    check(village.taken(noon(10)).all === 3, '거둘 것이 없는데 목록이 바뀝니다');
+    village.collect(noon(10) + MIN);
+    check(village.taken(noon(10)).all === 4, '같은 날 거둔 것을 잊습니다');
+    village.tick(noon(11));
+    check(village.paper(noon(11))?.taken === 4, `신문에 ${village.paper(noon(11))?.taken}장`);
+  });
+
+  test('되돌린 쪽지는 두 번 세지 않고, 강아지가 다시 거두지 않으며, 새 일과 섞이지 않고, 자란 것은 줄지 않는다', () => {
+    const village = old([one('done', 50 * HOUR, { with: ['r2'] }), one('done', 60 * HOUR), one('done', 70 * HOUR)]);
+    village.collect(noon(10));
+    const before = lasting({ ...village.data, residents: [] });
+    village.dogGivesBack();
+    check(village.notes('r1').length === 3 && village.taken() === null, '되돌아오지 않습니다');
+    village.collect(noon(12));
+    check(village.notes('r1').length === 3, '되돌린 것을 다시 거둡니다');
+    const read = [...village.notes('r1')];
+    village.clear('r1', read, noon(12));
+    village.giveBack([['r1', read], ['gone', read]]);
+    village.giveBack([['r1', read]]);
+    check(village.notes('r1').length === 3, '두 번 되돌리면 늘어납니다');
+    village.clear('r1', village.notes('r1'), noon(12));
+    check(lasting({ ...village.data, residents: [] }) === before, `마을이 ${lasting({ ...village.data, residents: [] })}`);
+    const mixed = old([one('done', 1, { counted: true })]);
+    work(mixed, 'a', noon(10));
+    check(mixed.notes('r1').length === 2, '이미 센 쪽지에 새 일을 묶습니다');
+    for (let i = 0; i < 40; i += 1) work(mixed, 'a', noon(10) + i * 70 * MIN);
+    check(mixed.notes('r1').filter(({ counted }) => counted).length === 1, '합치면서 센 것과 아닌 것이 섞입니다');
+  });
+
+  test('0.1에서 온 마을은 첫날 한 번 인사하고 하루에 한 곳씩 열며, 새 마을에는 인사도 새 소식도 없다', () => {
+    const notes = (i) => Array.from({ length: i < 10 ? 3 : 2 }, (_, n) => one(n === 1 && i % 5 === 0 ? 'failed' : 'done', (100 + i * 5 + n) * HOUR));
+    const village = createVillage({ version: 2, next: 22, seen: {}, cleared: 0, residents: Array.from({ length: 21 }, (_, i) => ({ id: `r${i + 1}`, home: `h${i}`, name: `${i}`, look: made().people()[0].look, notes: notes(i) })) });
+    check(village.greeting() === null, '거두기 전에 인사합니다');
+    village.tick(noon(10));
+    village.collect(noon(10));
+    check(JSON.stringify(village.greeting()) === '{"n":47,"places":6}' && village.people().filter(({ note }) => note === 'failed').length === 5, `인사가 ${JSON.stringify(village.greeting())}`);
+    check(village.news().lots.join() === 'garden', `새 소식이 ${JSON.stringify(village.news())}`);
+    const open = () => lotsOf(village.data).filter(({ full }) => full).length;
+    const days = [open()];
+    for (let day = 11; day < 17; day += 1) { village.tick(noon(day)); days.push(open()); }
+    check(days.join() === '1,2,3,4,5,6,6', `자리가 ${days}`);
+    village.greeted();
+    village.boardSeen();
+    check(village.greeting() === null && !village.news().lots.length, '본 것이 남습니다');
+    check(JSON.stringify(createVillage(structuredClone(village.data)).data) === JSON.stringify(village.data), '다시 열면 바뀝니다');
+    const fresh = createVillage(emptyVillage());
+    for (const home of ['a', 'b']) fresh.place({ home, name: home, bot: true });
+    fresh.letters([letter(1, 'a', 'b', 'ask', noon(9))], noon(10));
+    check(fresh.news().asks === 0 && !fresh.data.greet, '처음부터 새 소식이 있습니다');
+    fresh.letters([letter(1, 'a', 'b', 'ask', noon(9)), letter(2, 'a', 'b', 'ask', noon(10))], noon(10));
+    check(fresh.news().asks === 1, '새 부탁을 모릅니다');
+  });
+
+  test('대화를 열면 그 대화의 쪽지만 읽은 것이고, 어느 대화인지 모르는 것은 창문을 눌렀을 때만 함께 읽는다', () => {
+    const village = old([one('done', 3), one('failed', 2, { pane: 'q' }), { outcome: 'done', at: noon(10) - 1 }]);
+    const says = (pane) => village.readBy('r1', pane).map(({ pane: where }) => where ?? '-').join();
+    check(says('p') === 'p' && says('q') === 'q' && says(null) === '-', '줄을 눌렀을 때 읽은 것이 다릅니다');
+    check(says(undefined) === '-', `창문을 눌렀을 때 ${says(undefined)}`);
+    village.agent({ home: 'a', key: 'k', pane: 'q', state: 'wait', since: 1, at: 1 });
+    check(says(undefined) === 'q,-', `기다리는 창문을 눌렀을 때 ${says(undefined)}`);
+  });
 };

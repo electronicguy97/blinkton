@@ -156,7 +156,7 @@ export default (test, openPage) => {
     made.letters(letters([['a', 'b', 3]], noon(5)), noon(5));
     check(made.paper(noon(5) + MIN) === null, '오늘 일이 오늘 신문에 있습니다');
     const first = made.paper(noon(6));
-    check(JSON.stringify(first) === JSON.stringify({ from: '2026-01-05', to: '2026-01-05', fresh: true, cleared: 0, built: [], pair: { a: 'r1', b: 'r2', asks: 3 }, worked: 1, knocked: 1 }), `첫 신문이 ${JSON.stringify(first)}`);
+    check(JSON.stringify(first) === JSON.stringify({ from: '2026-01-05', to: '2026-01-05', fresh: true, cleared: 0, taken: 0, built: [], pair: { a: 'r1', b: 'r2', asks: 3 }, worked: 1, knocked: 1 }), `첫 신문이 ${JSON.stringify(first)}`);
     made.paperRead(first);
     check(made.paper(noon(6)).fresh === false && made.paper(noon(6)).from === '2026-01-05', '읽은 신문을 다시 볼 수 없습니다');
     work('a', 6); work('b', 8);
@@ -199,7 +199,7 @@ export default (test, openPage) => {
     await choose('t1');
     await page.noSideScroll('봇 화면');
     await page.press('[data-tab="village"]');
-    check(await page.evaluate(`document.querySelectorAll('.sign').length === 1 && document.querySelector('.sign').children.length === 2`), '손으로 바꾼 팀의 간판에 압정이 없습니다');
+    check(await page.evaluate(`document.querySelectorAll('.sign').length === 1 && (() => { const s = document.querySelector('.sign span'); return s.scrollWidth <= s.clientWidth; })()`), '간판의 팀 이름이 잘립니다');
     await page.press('.sign');
     check((await page.text('.card')).includes('You changed this team') && await page.evaluate(`document.querySelectorAll('.card .whys li').length`) === 2, '간판 카드에 까닭이 없습니다');
     await page.noSideScroll('간판 카드');
@@ -212,7 +212,7 @@ export default (test, openPage) => {
     await page.key('Enter', 13, '\r');
     check(await page.text('.sign span') === 'Front desk' && await page.text('.card h2') === 'Front desk', '팀 이름이 바뀌지 않습니다');
     await page.press('.card > .wide');
-    check(await page.text('.sign') === '대장’s crew' && await page.evaluate(`document.querySelector('.sign').children.length`) === 1, '팀 전체를 자동으로 되돌리지 않습니다');
+    check(await page.text('.sign') === '대장’s crew' && !(await page.text('.card')).includes('You changed this team'), '팀 전체를 자동으로 되돌리지 않습니다');
     await page.key('Escape', 27);
     check(await page.evaluate(`!document.querySelector('.card')`), 'Esc로 카드가 닫히지 않습니다');
     return page;

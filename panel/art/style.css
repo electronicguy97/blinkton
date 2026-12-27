@@ -32,7 +32,7 @@ small { display: block; color: var(--ink-soft); font-size: 14px; }
 .village { min-height: 100%; }
 .land { position: relative; overflow: hidden; } .land > *, .ground > *, .band > *, .roads > * { position: absolute; } .ground, .roads, .band { pointer-events: none; } .ground, .roads { inset: 0; } .band, .page .village { image-rendering: pixelated; }
 .spot, .place, .villager { padding: 0; border: 0; background: none; } .spot:hover, .place:hover { box-shadow: inset 0 0 0 2px var(--lamp); } .place .soon { position: absolute; display: grid; place-items: center; color: #2a1c33; font-size: 14px; line-height: 1; }
-.villager { z-index: 4; } .spot { z-index: 5; } .villager:hover { filter: brightness(1.2); } .villager.is-dim { filter: brightness(.28) saturate(.5); }
+.villager { z-index: 4; } .spot, .bird { z-index: 5; } .bird { pointer-events: none; } .villager:hover { filter: brightness(1.2); } .villager.is-dim { filter: brightness(.28) saturate(.5); }
 .home .at { left: 3px; right: 3px; top: 2px; height: 18px; overflow: hidden; background: #0a0c1ad9; color: var(--ink); font-size: 13px; line-height: 18px; text-align: center; white-space: nowrap; }
 .home .at i { display: inline-block; margin-right: 4px; border: 4px solid transparent; border-left-color: var(--lamp); border-right: 0; vertical-align: 1px; }
 .home, .note { padding: 0; border: 0; background: none; } .home > * { position: absolute; } .pane { overflow: hidden; }
@@ -41,7 +41,6 @@ small { display: block; color: var(--ink-soft); font-size: 14px; }
 .plate { overflow: hidden; background: #2a1c33; font-size: 14px; line-height: 18px; text-align: center; white-space: nowrap; text-overflow: ellipsis; }
 .is-rest .plate { color: #b9ae9d; } .is-wait .plate { background: var(--lamp); color: #1b1f3b; } .home:hover .plate { box-shadow: 0 0 0 2px var(--lamp); }
 .knock { z-index: 3; animation: knock .7s steps(2) infinite; } @keyframes knock { 50% { transform: translateY(-4px); } }
-.badge { z-index: 2; left: -1px; top: 0; min-width: 30px; height: 28px; border: 2px solid var(--rope); outline: 2px solid var(--edge); background: var(--edge); } .is-out .badge { top: 20px; } .badge b { display: block; font: 18px/24px PixelTitle, Pixel; text-align: center; }
 .sign { display: flex; align-items: center; justify-content: center; padding: 0; border: 0; background: none; } .sign canvas { flex: none; margin-right: 5px; }
 .sign span { overflow: hidden; padding: 0 8px; border: 2px solid var(--edge); background: #e6c98f; color: #2a1c33; font-size: 14px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; } .sign:hover span { background: var(--lamp); }
 .letter { z-index: 5; pointer-events: none; } .is-walking { z-index: 6; overflow: hidden; } .is-walking canvas { --n: 2; animation: film .36s steps(2) infinite; }
@@ -65,7 +64,9 @@ small { display: block; color: var(--ink-soft); font-size: 14px; }
 .page .done .line { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; grid-column: 1 / -1; min-height: 34px; padding: 3px 8px; border: 0; border-top: 2px solid var(--edge); border-left: 5px solid #7fd89c; background: none; box-shadow: none; text-align: left; font-size: 15px; } .page .done .line.is-failed { border-left-color: #ff7a4a; } .page .done .line.is-stopped { border-left-color: var(--lamp); } .line i { color: var(--ink-soft); font-style: normal; } .line .go { margin-left: auto; }
 .page .next-door { margin-left: auto; white-space: nowrap; min-height: 34px; font: 16px Pixel; color: var(--ink); } .page .row.is-now { background: var(--shade-dark); }
 .goal { padding: 4px 8px; border: 0; border-left: 4px solid #7fd89c; background: var(--shade-dark); color: var(--ink-soft); font-size: 15px; text-align: left; }
-.page .wide, .card .wide { width: 100%; }
+.page .wide, .card .wide { width: 100%; } .all { display: grid; gap: 6px; }
+.page .told { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px; border-color: var(--lamp); background: var(--edge); box-shadow: none; text-align: left; font-size: 15px; } .page .told.is-quiet { border-color: var(--shade-light); } .told .what { overflow: visible; }
+.undo { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 6px 6px 10px; border: 2px solid var(--lamp); background: var(--edge); font-size: 15px; } .page .undo button { flex: none; background: var(--lamp); box-shadow: none; color: #1b1f3b; }
 .calm { display: grid; justify-items: center; gap: 10px; padding: 22px 6px; text-align: center; text-wrap: balance; } .calm h2, .next h2, .card h2 { font: 20px/1.25 PixelTitle, Pixel; color: var(--lamp); }
 
 /* Mail */

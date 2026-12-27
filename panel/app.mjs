@@ -1,6 +1,7 @@
 // Puts the parts together: a source reports to the village, the store keeps it, and the view draws it.
 import { createOutings } from './outings.mjs';
 import { lotsOf, shownOf } from './rules.mjs';
+import { pairOf } from './teams.mjs';
 import { createVillage } from './village.mjs';
 import { keeper, openStore } from './store.mjs';
 import { createView } from './view.mjs';
@@ -33,16 +34,47 @@ export async function startApp(root, source, storage) {
   for (const kind of ['dragover', 'drop']) addEventListener(kind, (event) => event.preventDefault());
 
   const saved = (is) => { if (unkept === is) { unkept = !is; draw(); } };
+  // What came of the notes that were put away since the page about them was last left: { lots, teams, bots }. And for ten
+  // seconds after all of them were, how to have them back: { n, list }.
+  let just = null;
+  let back = null;
+  let forget;
+  function putAway(read) {
+    const states = () => new Map(lotsOf(village.data).map(({ id, full, covered }) => [id, full || covered]));
+    const lit = () => new Map(village.ties().map(({ a, b, count }) => [pairOf(a, b), count]));
+    const [lots, ties] = [states(), lit()];
+    const n = read.reduce((sum, [id, notes]) => sum + (village.clear(id, notes) ?? 0), 0);
+    if (!n) return 0;
+    const teamOf = new Map(village.people().map(({ id, team }) => [id, team]));
+    const teams = [...lit()].filter(([pair, count]) => count > (ties.get(pair) ?? 0)).map(([pair]) => pair.split(' ').map((id) => teamOf.get(id))).filter(([a, b]) => a && a === b).map(([team]) => team);
+    const join = (name, more) => [...new Set([...(just?.[name] ?? []), ...more])];
+    just = { lots: join('lots', [...states()].filter(([id, is]) => is && !lots.get(id)).map(([id]) => id)), teams: join('teams', teams), bots: join('bots', read.map(([id]) => id)) };
+    show();
+    return n;
+  }
   const changing = (change) => (...args) => { const result = change(...args); show(); return result; };
   const view = createView(root, {
     // The chat of a bot in Orca, or where this source cannot open it, its page. pane: where the work of a note was done,
     // null when nobody told: then Orca shows the bot, and not a chat about something else.
     visit(id, pane) {
       const door = village.doorOf(id);
-      if (source.open && door.home) source.open(pane === undefined ? door : { ...door, pane }).catch(() => view.say(t.notOpened));
-      else view.bot(id);
+      if (!source.open || !door.home) { view.bot(id); return; }
+      const read = village.readBy(id, pane);
+      source.open(pane === undefined ? door : { ...door, pane }).then(() => putAway([[id, read]]), () => view.say(t.notOpened));
     },
-    clear: changing((read) => { for (const [id, notes] of read) village.clear(id, notes); }),
+    clear: putAway,
+    clearAll(list) {
+      const n = putAway(list);
+      back = { n, list };
+      clearTimeout(forget);
+      forget = setTimeout(() => { back = null; draw(); }, 10000);
+      draw();
+    },
+    undoClear: changing(() => { village.giveBack(back.list); back = null; just = null; }),
+    notesLeft() { back = null; just = null; draw(); },
+    dogGivesBack: changing(() => village.dogGivesBack()),
+    boardSeen: changing(village.boardSeen),
+    greeted: changing(village.greeted),
     dress: changing(village.dress),
     async remake(id) {
       try {
@@ -83,7 +115,7 @@ export async function startApp(root, source, storage) {
     // The newest place first, so somebody sits where something is new.
     const out = outings(asked ? people : [], [...lots.filter(({ full }) => full).reverse().map(({ id }) => ({ id, seats: 1 })), { id: 'square', seats: 2 }], hour);
     return {
-      hour, sky, first, lots, out, asked, cleared: village.data.cleared, grown: shownOf(village.data),
+      hour, sky, first, lots, out, asked, just, back, news: village.news(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', lost && 'lost'].filter(Boolean),
       people, teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
     };
@@ -111,7 +143,10 @@ export async function startApp(root, source, storage) {
   report.letters = (list) => { told = true; letters(list); };
   report.lost = (is) => { if (lost !== is) { lost = is; draw(); } };
   // The minutes on the pages, a new hour and a new day, which begins when somebody sees it.
-  const minute = () => { if (root.clientWidth && !document.hidden) village.tick(); show(); };
+  const minute = () => {
+    if (root.clientWidth && !document.hidden) { village.tick(); village.collect(); }
+    show();
+  };
   minute();
   setInterval(minute, 60000);
   await source.start(report, village.homes(), village.unnamed());

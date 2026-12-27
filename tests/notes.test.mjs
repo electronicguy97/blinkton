@@ -1,4 +1,5 @@
 import { check } from './browser.mjs';
+import { pickAmong, traits } from '../panel/art/pick.mjs';
 import { createVillage } from '../panel/village.mjs';
 import { plan } from '../panel/rules.mjs';
 
@@ -114,32 +115,31 @@ export default (test, openPage) => {
     check(await page.evaluate(`document.activeElement.dataset.note`) === 'r2' && (await page.text('[data-note="r2"] .line')).startsWith('실패'), '창턱의 쪽지를 눌러도 그 봇의 쪽지로 가지 않습니다');
     const order = () => page.evaluate(`[...document.querySelectorAll('.done')].map((n) => n.dataset.note).join()`);
     check((await order()).split(',').at(-1) === 'r1', `실패나 중단이 먼저가 아닙니다: ${await order()}`);
+    const cleared = async (n, why) => { const all = (await page.town()).cleared; check(all === n, `${why}: ${all}`); };
     await page.press('[data-note="r2"] .line');
     check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-1 done-1', '그 쪽지의 대화가 열리지 않습니다');
-    await page.evaluate(`fake.agent({ home: 'home-5', key: 'late', state: 'work', since: Date.now(), at: Date.now() }); fake.agent({ home: 'home-5', key: 'late', state: 'done', since: Date.now(), at: Date.now() }); fake.agent({ home: 'home-5', key: 'other', pane: 'other', state: 'work', since: 1, at: 1 })`);
+    check(!(await order()).includes('r2'), '대화를 열어 읽은 쪽지가 남아 있습니다');
+    await cleared(1, '읽은 쪽지가 저장되지 않습니다');
+    await page.evaluate(`for (const state of ['work', 'done']) fake.agent({ home: 'home-5', key: 'late', state, since: Date.now(), at: Date.now() }); fake.agent({ home: 'home-5', key: 'other', pane: 'other', state: 'work', since: 1, at: 1 })`);
     await page.press('[data-note="r6"] .line');
     check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-5 null', '어느 대화인지 모르는 쪽지가 다른 대화를 엽니다');
-    await page.press('[data-note="r6"] .keep');
     await page.shot('notes-350');
-    const cleared = `import('/panel/store.mjs').then(async ({ openStore }) => (await openStore({ get: (key) => JSON.parse(localStorage.getItem(key)) })).data.cleared)`;
-    await page.evaluate(`document.querySelector('[data-note="r2"] .keep').focus()`);
-    await page.press('[data-note="r2"] .keep');
-    await page.until(`${cleared}.then((n) => n === 2)`, '치운 쪽지가 저장되지 않습니다');
-    check(!(await order()).includes('r2'), '치운 쪽지가 남거나 저장되지 않습니다');
-    check(await page.evaluate(`!!document.activeElement.closest('.done')`), '치운 뒤 초점이 다음 쪽지에 있지 않습니다');
+    await page.evaluate(`document.querySelector('[data-note="r4"] .keep').focus()`);
+    await page.press('[data-note="r4"] .keep');
+    await cleared(3, '치운 쪽지가 저장되지 않습니다');
+    check(await order() === 'r1', `치운 뒤 남은 쪽지가 ${await order()}`);
+    check(await page.evaluate(`!!document.activeElement.closest('.page') && document.activeElement !== document.querySelector('.page')`), '치운 뒤 초점이 목록에서 사라집니다');
     await finish(0, '"done"');
     check(/^2번 끝남\d+:\d\d~\d+:\d\d›$/.test(await page.text('[data-note="r1"] .line')), `묶은 쪽지에 ${await page.text('[data-note="r1"] .line')}`);
-    await finish(4, '"done"');
-    await page.press('.list > .wide');
-    await page.until(`${cleared}.then((n) => n === 4)`, '잘 끝난 일의 수가 저장되지 않습니다');
-    check(await order() === 'r4', `잘 끝난 일만 치우지 않습니다: ${await order()}`);
     await page.press('.goal');
     check(await page.evaluate(`document.activeElement.dataset.place`) === 'tree' && await page.evaluate(`document.querySelectorAll('.place').length`) === 2, '다음 자리로 가지 않거나 자란 곳이 없습니다');
     await page.press('[data-place="garden"]');
     check((await page.text('.card')).startsWith('꽃밭'), '누른 곳의 이름이 나오지 않습니다');
+    await page.town();
     await page.go('demo/index.html');
     await page.press('[data-tab="notes"]');
-    check(await page.evaluate(cleared) === 4 && await order() === 'r4', '다시 열면 동네나 쪽지가 달라집니다');
+    await cleared(3, '다시 열면 동네가 달라집니다');
+    check(await order() === 'r1', '다시 열면 쪽지가 달라집니다');
     return page;
   });
 
@@ -158,8 +158,100 @@ export default (test, openPage) => {
     await page.press('[data-bot="r6"]');
     check(await page.evaluate('opened.pane') === null, '일하는 대화 대신 지난 대화를 엽니다');
     await page.evaluate(`fake.roster('home-5', [])`);
+    await page.evaluate(`for (const state of ['work', 'done']) fake.agent({ home: 'home-5', key: 'A', pane: 'pane-B', state, since: Date.now(), at: Date.now(), outcome: 'done' })`);
     await page.press('[data-bot="r6"]');
-    check(await page.evaluate('opened.pane') === 'pane-A', '쉬는 봇의 마지막 대화가 열리지 않습니다');
+    check(await page.evaluate('opened.pane') === 'pane-B', '쉬는 봇의 마지막 대화가 열리지 않습니다');
+    return page;
+  });
+
+  const DAY = 24 * 60 * MIN;
+  // A village of 0.2 with notes on the sills. notes: { bot number from 1: [note] }
+  const sills = (notes, more = {}) => `if (!localStorage['v2.head'] && !localStorage.village) localStorage.setItem('village', JSON.stringify({ version: 1, next: 7, seen: {}, cleared: 0,
+    residents: ${JSON.stringify(['대장', '별이', '까치', '도장이', '뚝딱이', '훈장님'].map((name, i) => ({ id: `r${i + 1}`, home: `home-${i}`, name, look: pickAmong(name, traits(name), []), notes: notes[i + 1] ?? [] })))}, ...${JSON.stringify(more)} }))`;
+
+  test('대화를 열면 그 대화의 쪽지만 치우고, 열지 못하면 그대로 둔다', async () => {
+    const now = Date.now();
+    const page = await openPage('demo/index.html', { still: true, before: `${sills({ 2: [{ outcome: 'done', at: now - 90 * MIN }, { outcome: 'failed', at: now - 3 * MIN, pane: 'p1' }, { outcome: 'done', at: now - 2 * MIN, pane: 'p2' }] })}` });
+    await page.evaluate(`fake.roster('home-1', [])`);
+    const left = () => page.evaluate(`town().then((v) => v.residents[1].notes.map((n) => n.pane ?? '-').join())`);
+    await page.press('[data-tab="notes"]');
+    await page.evaluate(`window.shut = true`);
+    await page.press('[data-note="r2"] .line.is-failed');
+    await page.until(`!document.querySelector('.toast').hidden`, '열지 못한 것을 알리지 않습니다');
+    check(await left() === '-,p1,p2', `열지 못했는데 쪽지가 ${await left()}`);
+    await page.evaluate(`window.shut = false`);
+    await page.press('[data-note="r2"] .line.is-failed');
+    check(await left() === '-,p2', `다른 대화의 쪽지까지 치웁니다: ${await left()}`);
+    await page.press('[data-tab="village"]');
+    await page.press('[data-bot="r2"]');
+    check(await left() === '', `창문을 누른 뒤 쪽지가 ${await left()}`);
+    return page;
+  });
+
+  for (const [width, language] of [[219, 'en'], [350, 'ko']]) test(`모두 치우기는 실패한 것도 함께 치우고 10초 동안 되돌릴 수 있다 (폭 ${width})`, async () => {
+    const now = Date.now();
+    const page = await openPage('demo/index.html', { width, language, still: true, before: `const wait = setTimeout; window.realTimeout = wait; window.setTimeout = (job, ms) => (ms === 10000 ? (window.tenSeconds = job, 0) : wait(job, ms));
+      ${sills({ 1: [{ outcome: 'done', at: now - 5 * MIN, with: ['r2'] }], 2: [{ outcome: 'failed', at: now - 3 * MIN }, { outcome: 'done', at: now - 2 * MIN }], 4: [{ outcome: 'stopped', at: now - MIN, count: 2 }] }, { teams: { t1: { roof: 0 } } })}` });
+    await page.press('[data-tab="notes"]');
+    const text = (selector) => page.text(selector);
+    check(/3/.test(await text('.all .soft')), `실패와 중단의 수가 ${await text('.all .soft')}`);
+    await page.noSideScroll('쪽지 탭');
+    await page.press('.all .wide');
+    check(!(await page.evaluate(`document.querySelector('.done')`)) && await page.evaluate(`!!document.querySelector('.undo')`), '모두 치워지지 않거나 되돌릴 수 없습니다');
+    check((await page.evaluate(`[...document.querySelectorAll('.told .what')].map((n) => n.textContent).join('|')`)).includes(language === 'ko' ? '꽃밭' : 'Flower bed'), '방금 자란 곳이 나오지 않습니다');
+    await page.noSideScroll('모두 치운 쪽지 탭');
+    await page.shot(`notes-undo-${width}`);
+    await page.evaluate(`document.querySelector('.undo button').focus()`);
+    await page.press('.undo button');
+    check(await page.evaluate(`document.querySelectorAll('.done').length`) === 3 && !(await page.evaluate(`document.querySelector('.undo, .told')`)), '되돌려지지 않습니다');
+    let town = await page.town();
+    check(town.cleared === 4 && town.residents.every(({ notes }) => notes.every(({ counted }) => counted)), '되돌린 쪽지를 또 셀 수 있습니다');
+    await page.press('.all .wide');
+    town = await page.town();
+    check(town.cleared === 4 && !town.residents.some(({ notes }) => notes.length), `되돌린 쪽지를 다시 셉니다: ${town.cleared}`);
+    await page.evaluate('tenSeconds()');
+    await page.until(`!document.querySelector('.undo')`, '10초가 지나도 되돌리기가 남습니다');
+    await page.press('[data-tab="village"]');
+    await page.press('[data-tab="notes"]');
+    check(!(await page.evaluate(`document.querySelector('.told')`)), '떠났다 와도 방금 치운 결과가 남습니다');
+    return page;
+  });
+
+  for (const [width, language] of [[219, 'en'], [350, 'ko']]) test(`오래된 쪽지는 강아지가 거두고, 실패는 남기며, 돌려받을 수 있다 (폭 ${width})`, async () => {
+    const now = Date.now();
+    const old = (n, more = {}) => ({ outcome: 'done', at: now - 3 * DAY - n * 2 * 60 * MIN, ...more });
+    const page = await openPage('demo/index.html', { width, language, still: true, before: sills({ 1: [old(3), old(2), old(1)], 2: [old(4, { outcome: 'failed' }), old(5, { outcome: null })], 3: [{ outcome: 'done', at: now - MIN }] }) });
+    check((await page.text('.card')).includes('4'), `첫날의 카드가 ${await page.text('.card')}`);
+    await page.noSideScroll('첫날 카드');
+    await page.shot(`first-day-${width}`);
+    await page.press('.card button');
+    let town = await page.town();
+    check(town.cleared === 4 && town.residents.map(({ notes }) => notes.length).join('') === '011000', `강아지가 거둔 뒤 ${town.cleared}, ${town.residents.map(({ notes }) => notes.length)}`);
+    check(await page.evaluate(`!document.querySelector('[data-spot="dog"]').hidden && !document.querySelector('.bird').hidden`), '광장에 강아지나 새가 없습니다');
+    await page.shot(`square-${width}`);
+    await page.press('[data-spot="board"]');
+    await page.noSideScroll('게시판');
+    await page.shot(`board-${width}`);
+    check(await page.evaluate(`document.querySelectorAll('.told').length`) === 1, '새로 생긴 것이 게시판에 없습니다');
+    await page.press('.back');
+    check(await page.evaluate(`document.querySelector('.bird').hidden`), '게시판을 보았는데 새가 남아 있습니다');
+    await page.press('[data-spot="dog"]');
+    await page.noSideScroll('강아지가 거둔 쪽지');
+    await page.shot(`dog-${width}`);
+    await page.press('.list > .wide');
+    town = await page.town();
+    check(town.cleared === 4 && town.residents.map(({ notes }) => notes.length).join('') === '321000' && !town.taken, '돌려받지 못합니다');
+    check(await page.evaluate(`document.querySelectorAll('.done').length`) === 3 && await page.evaluate(`document.querySelector('.toast').hidden`) === false, '돌려받은 뒤 쪽지 탭으로 가지 않습니다');
+    await page.go('demo/index.html');
+    check(!(await page.evaluate(`document.querySelector('.card')`)) && (await page.town()).cleared === 4, '첫날의 카드가 다시 나오거나 돌려받은 쪽지를 또 거둡니다');
+    return page;
+  });
+
+  test('새로 시작한 동네에는 첫날의 카드가 없고, 볼 것이 없으면 새도 강아지도 없다', async () => {
+    const page = await openPage('demo/index.html', { still: true });
+    check(await page.evaluate(`!document.querySelector('.card') && document.querySelector('.bird').hidden && document.querySelector('[data-spot="dog"]').hidden`), '새 동네에 알릴 것이 있습니다');
+    await page.press('[data-spot="board"]');
+    check(!(await page.evaluate(`document.querySelector('.told')`)), '새것이 없는데 게시판에 있습니다');
     return page;
   });
 

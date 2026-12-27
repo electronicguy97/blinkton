@@ -79,6 +79,15 @@ export function title(text, small) {
   return node;
 }
 
+// A row that tells one thing, and the way there. more: a line under it, if there is one.
+export function told(picture, says, more, go) {
+  const row = button('told', undefined, go);
+  const what = el('span', 'what', says);
+  if (more) what.append(el('small', '', more));
+  row.append(picture, what, el('span', 'go', '›'));
+  return row;
+}
+
 // The top of a page that was opened over a tab.
 export function top(text, back) {
   const node = el('div', 'head');

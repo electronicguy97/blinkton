@@ -3,7 +3,8 @@
 import { PAPER } from '../art/icons.mjs';
 import { drawCovered, drawPlace, PLACE_H, PLACE_W } from '../art/road.mjs';
 import { drawLot, LOT_H, LOT_W } from '../art/town.mjs';
-import { button, el, face, icon, paint, title, top } from '../parts.mjs';
+import { DOG_H, DOG_W, drawDog } from '../art/villager.mjs';
+import { button, el, face, icon, paint, title, told, top } from '../parts.mjs';
 import { LANTERNS, plan } from '../rules.mjs';
 import { t } from '../words.mjs';
 import { goal } from './notes.mjs';
@@ -11,6 +12,7 @@ import { goal } from './notes.mjs';
 const date = (day) => { const [year, month, n] = day.split('-').map(Number); return new Date(year, month - 1, n); };
 const dated = ({ from, to }) => (from === to ? t.newsDay(date(to)) : t.newsSpan(t.day(date(from)), t.day(date(to))));
 
+const MOST = 3; // lines about what is new
 const hasNotes = ({ people }) => people.some(({ away, note }) => !away && note);
 
 // How far the fence of the next lot is.
@@ -24,7 +26,13 @@ function progress(lot) {
   return says;
 }
 
-export function board(ui) {
+// fresh: what was new when it was opened, see news in village.mjs.
+export function board(ui, fresh) {
+  const lines = [
+    ...fresh.lots.map((id) => [id, () => told(paint(drawPlace(plan(LANTERNS).find((lot) => lot.id === id), 'day', false, 0), PLACE_W, PLACE_H, 1), t.places[id], t.opened, () => ui.go('village', `[data-place="${id}"]`))]),
+    ...(fresh.asks ? [['asks', () => told(paint(drawDog('day', { kind: 'ask' }), DOG_W, DOG_H), t.lettersNew(fresh.asks), t.tabs.mail, () => ui.go('mail'))]] : []),
+  ].slice(0, MOST);
+
   function works(lot, state) {
     const node = el('div', 'next');
     if (lot) {
@@ -53,6 +61,10 @@ export function board(ui) {
       const lot = lots.find(({ next }) => next);
       return [
         ['top', null, () => top(t.board, ui.back)],
+        ['new', null, () => title(t.boardNew, lines.length || undefined)],
+        ...lines.map(([key, make]) => [`new ${key}`, null, make]),
+        ...(lines.length ? [] : [['none', null, () => el('p', 'soft pad', t.boardNone)]]),
+        ['gone', null, () => el('p', 'soft pad', t.boardGone)],
         ['works', null, () => title(t.works)],
         ['next', [lot, cleared, grown, hour, hasNotes(state)], () => works(lot, state)],
         ['news', paper, () => newsRow(paper)],
@@ -88,9 +100,38 @@ export function placeCard(ui, id) {
   };
 }
 
+// Notes the dog took along, and a way to have them back.
+export function taken(ui) {
+  return {
+    className: 'list',
+    about: (state) => Boolean(state.taken),
+    blocks({ taken: { all, bots } }) {
+      return [
+        ['top', null, () => top(t.dogList, ui.back)],
+        ['says', all, () => { const says = el('p', 'pad', t.dogTook(all)); says.append(el('small', '', t.dogWhy)); return says; }],
+        ...bots.map(({ id, name, look, n }) => [`bot ${id}`, [name, look, n], () => { const row = el('div', 'row'); row.append(face(look), el('span', 'what', name), el('b', '', n)); return row; }]),
+        ['back', null, () => button('wide', t.giveBack, () => { ui.on.dogGivesBack(); ui.say(t.undone); })],
+      ];
+    },
+  };
+}
+
+// Once, when a village of an earlier version is seen as one for the first time.
+export function greeting(ui, { n, places }) {
+  return {
+    className: 'card',
+    blocks: () => [
+      ['name', null, () => el('h2', '', t.firstDay)],
+      ['says', null, () => el('p', 'soft', places ? t.firstDaySub(n, places) : t.dogTook(n))],
+      ['ok', null, () => button('keep wide', t.ok, () => { ui.on.greeted(); ui.closeCard(); })],
+    ],
+    after() { ui.root.querySelector('.card').setAttribute('aria-label', t.firstDay); },
+  };
+}
+
 // The paper: numbers only, and no sentence about nothing.
 export function news(ui) {
-  function page({ from, to, cleared, built, pair, worked, knocked }, by) {
+  function page({ from, to, cleared, taken: dog, built, pair, worked, knocked }, by) {
     const node = el('article', 'gazette');
     const lot = built.at(-1);
     const said = (id) => t.lots[id] ?? t.lanterns;
@@ -104,6 +145,7 @@ export function news(ui) {
     if (lot) node.append(el('h3', '', t.newsHead[lot]));
     const lines = [
       cleared && (lot ? t.newsBuilt(cleared, built.map(said).join(', ')) : t.newsCleared(cleared)),
+      dog && t.newsDog(dog),
       pair && t.newsPair(pair.asks, `${by.get(pair.a).name} · ${by.get(pair.b).name}`),
       worked && knocked ? t.newsBoth(worked, knocked) : (worked && t.newsWorked(worked)) || (knocked && t.newsKnocked(knocked)),
     ];

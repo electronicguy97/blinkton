@@ -57,6 +57,9 @@ export function lotsOf(data) {
   });
 }
 
+// How many things get finished between so many notes and so many.
+export const finished = (from, to) => DONE.filter(([, whole]) => whole > from && whole <= to).length;
+
 // A day by the owner's clock, 'YYYY-MM-DD'. ago: so many days earlier.
 export function dayOf(time, ago = 0) {
   const date = new Date(time);
@@ -66,7 +69,8 @@ export function dayOf(time, ago = 0) {
 
 const both = (...lists) => [...new Set(lists.flatMap((list) => list ?? []))];
 
-// The numbers of one day: works: { bot: { done, failed, stopped, unknown } }, asks: { pair: n }, cleared: n, knocked: [bot], built: [lot].
+// The numbers of one day: works: { bot: { done, failed, stopped, unknown } }, asks: { pair: n }, cleared: n, taken: n of them by the dog,
+// knocked: [bot], built: [lot].
 function today(data, at) {
   const days = data.days ??= {};
   const numbers = days[dayOf(at)] ??= {};
@@ -107,6 +111,8 @@ const RULES = {
     (data, { n }) => { data.shown = shownOf(data); data.cleared += n; },
     grow,
   ],
+  // The dog took notes along, that were put away by it.
+  'dog.took': [(data, { n, at }) => add(today(data, at), 'taken', n)],
   'lot.built': [(data, { lot, at }) => { const day = today(data, at); day.built = both(day.built, [lot]); }],
   // The first look at the village on a day.
   'day.began': [
@@ -120,7 +126,7 @@ export function happen(data, fact) {
 }
 
 // The paper of the town: numbers of all days since the last one was read, up to yesterday. null before the first one.
-// { from, to: days, fresh: not read yet, cleared, built: [lot], pair: { a, b, asks } | null, worked, knocked: how many bots }
+// { from, to: days, fresh: not read yet, cleared, taken, built: [lot], pair: { a, b, asks } | null, worked, knocked: how many bots }
 export function paperOf({ days: all = {}, paper }, time, lives) {
   const yesterday = dayOf(time, 1);
   if (!paper) return null;
@@ -134,7 +140,7 @@ export function paperOf({ days: all = {}, paper }, time, lives) {
   const [most] = Object.entries(asks).sort((a, b) => b[1] - a[1]);
   return {
     from, to, fresh: next.length > 0,
-    cleared: told.reduce((sum, day) => sum + (day.cleared ?? 0), 0), built: both(...told.map(({ built }) => built)),
+    cleared: told.reduce((sum, day) => sum + (day.cleared ?? 0), 0), taken: told.reduce((sum, day) => sum + (day.taken ?? 0), 0), built: both(...told.map(({ built }) => built)),
     pair: most ? { a: most[0].split(' ')[0], b: most[0].split(' ')[1], asks: most[1] } : null,
     worked: both(...told.map(({ works }) => Object.keys(works ?? {}))).length, knocked: both(...told.map(({ knocked }) => knocked)).length,
   };
