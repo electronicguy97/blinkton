@@ -158,12 +158,15 @@ export default (test, openPage) => {
     check(!said.length && sets === 1, `끝나기 전에 ${said}`);
     answer(true);
     await new Promise((done) => { setTimeout(done, 20); });
+    check(!said.length && sets === 2, `새 상태를 바로 저장하지 않거나 끝나기 전에 ${said}`);
+    answer(true);
+    await new Promise((done) => { setTimeout(done, 20); });
     check(said.join() === '실패,실패', `저장이 실패했는데 ${said}`);
     const last = store.save({ version: 1, cleared: 2 });
     await new Promise((done) => { setTimeout(done, 20); });
     answer(false);
     await last;
-    check(sets === 2, '실패한 것을 다시 저장하지 않습니다');
+    check(sets === 3, '실패한 것을 다시 저장하지 않습니다');
   });
 
   test('같은 집을 겹쳐 물어도 옛 대답이 새 대답을 덮지 않고, 한 집에 알림이 몰려도 다른 집을 묻는다', async () => {
@@ -224,6 +227,47 @@ export default (test, openPage) => {
     })()`);
     check(count === 1, `다음 분에 ${count}번 묻습니다`);
     return page;
+  });
+
+  test('늦게 온 옛 대답은 잠깐도 쓰이지 않고, 한 집에서 탈이 나도 나머지 집과 다음 분은 그대로다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`window.minutes = []; window.setInterval = (job) => minutes.push(job); addEventListener('unhandledrejection', (event) => event.preventDefault());`) });
+    const said = await page.evaluate(`(async () => {
+      const { orcaSource } = await import('/panel/sources/orca.mjs');
+      const wait = () => new Promise((done) => setTimeout(done, 60));
+      const said = []; let broken = ''; const held = [];
+      const host = { call: (method, { workspaceId: home }) => new Promise((done) => held.push([home, done])) };
+      const answer = (state) => { const [home, done] = held.shift(); said.push('?' + home); done({ agents: state && [{ sessionId: 's' + home, state, stateStartedAt: 1 }] }); return wait(); };
+      minutes.length = 0;
+      const source = orcaSource({ on() {}, host });
+      source.start({ roster(home, list) { if (broken === home) throw new Error('no picture'); said.push(home + list[0].state); } }, []);
+      source.ask('A'); source.ask('A');
+      await answer('done'); await answer('waiting'); // the first answer is from before the second question
+      source.ask('A'); source.ask('B'); source.ask('C');
+      broken = 'A'; await answer('done'); broken = '';
+      await answer(null); await answer('done'); // no list at all for B
+      minutes.forEach((job) => job()); await wait();
+      await answer('done'); await answer('done');
+      return said.join();
+    })()`);
+    check(said === '?A,?A,Await,?A,?B,?C,Cdone,?A,Adone,?B,Bdone', `차례가 ${said}`);
+    return page;
+  });
+
+  test('먼저 고른 것을 저장하지 못해도 마지막에 고른 것은 바로 저장한다', async () => {
+    const { keeper } = await import('../panel/store.mjs');
+    for (const save of ['keeper', 'town']) {
+      const sets = [];
+      const hold = Promise.withResolvers();
+      const storage = { get: async () => null, set: (key, value) => { sets.push(value.cleared ?? value); return sets.length === 1 ? hold.promise : Promise.resolve(); } };
+      const settings = keeper(storage, () => {});
+      const store = await openStore(storage);
+      const keep = (n) => (save === 'town' ? store.save({ ...store.data, cleared: n }) : settings.keep('sky', n));
+      const done = [keep(1), keep(2)];
+      hold.reject(new Error('full'));
+      await Promise.all(done);
+      await new Promise((go) => setTimeout(go));
+      check(sets.join() === '1,2' && !settings.failed(), `${save}: 저장한 것이 ${sets}`);
+    }
   });
 
   test('저장된 언어가 모르는 값이어도 패널이 열린다', async () => {

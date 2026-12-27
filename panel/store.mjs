@@ -14,8 +14,10 @@ export async function openStore(storage) {
     try {
       while (wanted !== last) {
         const text = wanted;
-        await storage.set(KEY, JSON.parse(text));
-        last = text;
+        try {
+          await storage.set(KEY, JSON.parse(text));
+          last = text;
+        } catch (error) { if (wanted === text) throw error; } // a newer state is tried at once
       }
     } finally { writing = null; }
   }
@@ -38,14 +40,17 @@ export function keeper(storage, changed) {
   const keep = async (key) => {
     if (busy.has(key)) return;
     busy.add(key);
-    try {
-      while (wishes.has(key)) {
-        const value = wishes.get(key);
+    while (wishes.has(key)) {
+      const value = wishes.get(key);
+      try {
         await storage.set(key, value);
+        failed.delete(key);
         if (wishes.get(key) === value) wishes.delete(key);
+      } catch {
+        failed.add(key);
+        if (wishes.get(key) === value) break; // a newer wish is tried at once
       }
-      failed.delete(key);
-    } catch { failed.add(key); }
+    }
     busy.delete(key);
     changed();
   };

@@ -48,7 +48,12 @@ export function orcaSource(orca) {
       };
       // Titles and tasks come along in the answer. They are not looked at.
       async function askAll() {
-        try { for (const home of line) await askOne(home); } finally { asking = null; } // one that comes again goes to the end
+        let wrong = null;
+        for (const home of line) { // one that comes again goes to the end
+          try { await askOne(home); } catch (error) { unsure.add(home); wrong ??= error; } // asked again with the next minute
+        }
+        asking = null;
+        if (wrong) throw wrong;
       }
       async function askOne(home) {
         line.delete(home);
