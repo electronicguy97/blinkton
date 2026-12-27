@@ -157,6 +157,26 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('기다리거나 일하는 대화가 어디인지 모르면 지난 쪽지의 대화를 열지 않는다', async () => {
+    const page = await openPage('demo/index.html', { still: true });
+    const now = (state) => page.evaluate(`fake.roster('home-5', [{ key: 'B', state: '${state}', since: Date.now(), at: Date.now() }])`);
+    await page.evaluate(`for (const state of ['work', 'done']) fake.agent({ home: 'home-5', key: 'A', pane: 'pane-A', state, since: Date.now(), at: Date.now(), outcome: 'done' })`);
+    await now('wait');
+    await page.press('[data-tab="notes"]');
+    await page.press('[data-wait="r6"]');
+    check(await page.evaluate(`opened.home + ' ' + opened.pane`) === 'home-5 null', '기다리는 대화 대신 지난 대화를 엽니다');
+    await page.press('[data-note="r6"] .line');
+    check(await page.evaluate('opened.pane') === 'pane-A', '쪽지를 눌러도 그 대화가 열리지 않습니다');
+    await page.press('[data-tab="alley"]');
+    await now('work');
+    await page.press('[data-bot="r6"]');
+    check(await page.evaluate('opened.pane') === null, '일하는 대화 대신 지난 대화를 엽니다');
+    await page.evaluate(`fake.roster('home-5', [])`);
+    await page.press('[data-bot="r6"]');
+    check(await page.evaluate('opened.pane') === 'pane-A', '쉬는 봇의 마지막 대화가 열리지 않습니다');
+    return page;
+  });
+
   test('오래 기다린 봇이 맨 위에 있고, 다음 문은 차례로 돌아 처음으로 온다', async () => {
     const page = await openPage('demo/index.html', { still: true });
     await page.evaluate(`fake.roster('home-2', []); for (const [i, ago] of [[1, 5], [3, 74], [5, 38]]) fake.agent({ home: 'home-' + i, key: 'agent-' + i, pane: 'wait-' + i, state: 'wait', since: Date.now() - ago * 60000, at: Date.now() })`);

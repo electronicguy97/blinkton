@@ -100,6 +100,19 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('카드로 모습을 바꾼 뒤 더 고친 것은 저장을 누르지 않으면 남지 않는다', async () => {
+    const page = await openPage('demo/index.html', { still: true });
+    await lookOfBot(page, 'r1');
+    await page.press('textarea + .foot button:last-child');
+    const worn = JSON.stringify(await lookOf(page, '대장'));
+    await page.press('.part .turn:last-child');
+    await page.press('.back');
+    await page.evaluate(`fake.agent({ home: 'home-1', key: 'agent-1', state: 'wait', since: Date.now(), at: Date.now() })`);
+    await page.until(`JSON.parse(localStorage.getItem('village')).days`, '저장하지 않습니다');
+    check(JSON.stringify(await lookOf(page, '대장')) === worn, '취소한 모습이 저장됩니다');
+    return page;
+  });
+
   test('내보낸 봇은 골목에서 사라지고 들이면 같은 모습으로 돌아온다', async () => {
     const page = await openPage('demo/index.html', { still: true });
     const look = JSON.stringify(await lookOf(page, '대장'));

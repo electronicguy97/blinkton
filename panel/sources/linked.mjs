@@ -18,6 +18,7 @@ export function linkedSource(orca) {
       let failed = false; // the last look at the letters
       let timer = null;
       let looked = 0;
+      let told = 0; // when something last happened that may come with a message
 
       // Which agent works in a project: claude, codex and so on.
       const kindIn = (home) => orca.host.call('agents.list', { workspaceId: home }).then(({ agents }) => agents[0]?.agent, () => undefined);
@@ -29,10 +30,12 @@ export function linkedSource(orca) {
         const kinds = new Map();
         for (const { home, bot } of fresh) if (!bot) kinds.set(home, await kindIn(home));
         for (const { home, name, bot } of all) {
+          const found = !known.has(home);
           known.add(home);
           if (!met.has(home)) met.set(home, Date.now());
           if (!bot || traits[home]?.guide || Date.now() - met.get(home) >= LATE) settled.add(home);
           report.place({ home, name, bot, traits: traits[home], kind: kinds.get(home) });
+          if (found) statuses.ask(home);
         }
       }
       async function look() {
@@ -44,8 +47,13 @@ export function linkedSource(orca) {
         } catch { failed = true; }
         report.lost(failed);
         timer = null;
+        if (told > looked - SOON / 2) wait(); // its message may not have been written yet
       }
-      function soon() { timer ??= setTimeout(look, Math.max(SOON, looked + APART - Date.now())); }
+      function wait() { timer ??= setTimeout(look, Math.max(SOON, looked + APART - Date.now())); }
+      function soon() {
+        told = Date.now();
+        wait();
+      }
 
       await places().catch(() => report.lost(true));
       timer = setTimeout(look, 0);

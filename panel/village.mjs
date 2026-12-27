@@ -239,7 +239,7 @@ export function createVillage(data = emptyVillage()) {
       if (nick) who(id).nick = nick;
       else delete who(id).nick;
     },
-    dress(id, look) { if (who(id)) Object.assign(who(id), { look, chosen: true }); },
+    dress(id, look) { if (who(id)) Object.assign(who(id), { look: { ...look }, chosen: true }); },
     away(id, away) { who(id).away = away; },
     // By hand: a team, 'new', 'none' for on its own, or null to follow the talk again.
     join(id, team) {
@@ -319,10 +319,11 @@ export function createVillage(data = emptyVillage()) {
       sweep();
     },
     notes: (id) => who(id).notes,
-    // Where a press on a window leads: the chat that waits, works or ended last.
+    // Where a press on a window leads: the chat that waits or works, null when nobody told where it is, and at rest the one that ended last.
     doorOf(id) {
       const { home, notes } = who(id);
-      return { home, pane: doing(home).pane ?? notes.at(-1)?.pane ?? null };
+      const { status, pane } = doing(home);
+      return { home, pane: status === 'rest' ? notes.at(-1)?.pane ?? null : pane };
     },
     // What is on the ropes at this moment, one for each pair and direction.
     talks(time = Date.now()) {

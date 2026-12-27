@@ -5,6 +5,7 @@
 //   report.gone(home); village.mjs says what each means.
 const STATE = { working: 'work', blocked: 'wait', waiting: 'wait', done: 'done' };
 const OUTCOME = { success: 'done', failure: 'failed', cancellation: 'stopped', interruption: 'stopped', superseded: 'superseded' };
+const LATER = ['rate_limited', 'unavailable', 'timeout']; // no answer yet. After any other error the workspace is gone or closed.
 const EVERY = 60000;
 const UNSEEN = 60 * 60000; // looks while nobody sees the panel, so Orca drops nothing that was not counted
 
@@ -27,29 +28,38 @@ export function whileSeen(job) {
 }
 
 export function orcaSource(orca) {
+  let ask = () => {};
   return {
+    ask: (home) => ask(home), // what runs in a home that was found after the start
     async start(report, homes) {
       const heard = new Map(); // home to the number of its events, to notice one that came while asking
       const keys = new Map(); // pane to the agent last heard from it
       const lit = new Set(); // homes where something still runs
+      const unsure = new Set(); // homes that gave no answer
+      const removed = new Map(); // home to how often it was removed, to notice it while asking
       let focus = '';
 
       // Titles and tasks come along in the answer. They are not looked at.
-      async function ask(home) {
+      ask = async (home) => {
         const before = heard.get(home);
+        const times = removed.get(home);
         let agents = [];
         try {
           ({ agents } = await orca.host.call('agents.list', { workspaceId: home }));
         } catch (error) {
-          if (error.code === 'rate_limited') return;
-          // Otherwise the workspace is gone or closed: nothing runs in it.
+          if (LATER.includes(error.code)) {
+            if (removed.get(home) === times) unsure.add(home);
+            return;
+          }
         }
+        if (removed.get(home) !== times) return;
         if (heard.get(home) !== before) { await ask(home); return; }
+        unsure.delete(home);
         const list = agents.map(({ sessionId, terminalId, agent, state, stateStartedAt }) => (
           { key: sessionId ?? terminalId ?? `${home} ${agent}`, state: STATE[state], since: stateStartedAt, at: stateStartedAt }));
         if (list.some(({ state }) => state !== 'done')) lit.add(home); else lit.delete(home);
         report.roster(home, list);
-      }
+      };
 
       orca.on('agent.status.changed', ({ workspaceListId, workspaceId, paneKey, terminalId, sessionId, state, receivedAt, mainAgent }) => {
         const home = workspaceListId ?? workspaceId;
@@ -71,9 +81,15 @@ export function orcaSource(orca) {
         if (now !== focus) ask(home);
         focus = now;
       });
-      orca.on('workspace.removed', ({ workspaceListId, workspaceId }) => report.gone(workspaceListId ?? workspaceId));
+      orca.on('workspace.removed', ({ workspaceListId, workspaceId }) => {
+        const home = workspaceListId ?? workspaceId;
+        removed.set(home, (removed.get(home) ?? 0) + 1);
+        lit.delete(home);
+        unsure.delete(home);
+        report.gone(home);
+      });
 
-      whileSeen(async () => { for (const home of [...lit]) await ask(home); }); // a closed chat says nothing
+      whileSeen(async () => { for (const home of new Set([...lit, ...unsure])) await ask(home); }); // a closed chat says nothing
       for (const home of homes) await ask(home); // one by one: a panel may not ask too much at once
     },
   };

@@ -99,6 +99,26 @@ export default (test, openPage) => {
     check(orca.ran.join() === [read, 'agent list --json', read, read, 'agent list --json'].join(), `쓴 명령이 ${orca.ran.join()}`);
   });
 
+  test('목록에서 한 번 빠진 대화도 시간이 지나면 다시 찾는다', async () => {
+    const all = { messages: [message(1, 'question', chat('a'), chat('b'))], agents: [agent('a', 'folder:1')] };
+    const orca = fakeOrca(all);
+    let time = T;
+    const letters = createLetters(orca.run, () => time);
+    check((await letters()).length === 0, '모르는 대화의 편지가 있습니다');
+    all.agents.push(agent('b', 'folder:2'));
+    time += 60000;
+    await letters();
+    check(orca.ran.filter((one) => one.startsWith('agent')).length === 1, '모르는 대화를 거듭 묻습니다');
+    time += 10 * 60000;
+    check((await letters()).length === 1, '빠졌던 대화를 다시 찾지 않습니다');
+  });
+
+  test('답의 payload가 글이 아니라 객체여도 어느 부탁의 답인지 안다', async () => {
+    const answer = { ...message(2, 'status', chat('b'), chat('a')), payload: { requestId: 'msg_1', note: SECRET, more: [{ requestId: SECRET }] } };
+    const rows = await createLetters(fakeOrca({ messages: [message(1, 'question', chat('a'), chat('b')), answer], agents: [agent('a', 'folder:1'), agent('b', 'folder:2')] }).run)();
+    check(rows.length === 2 && rows[1].kind === 'answer' && rows[1].of === 'msg_1' && !JSON.stringify(rows).includes(SECRET), `읽은 것이 ${JSON.stringify(rows)}`);
+  });
+
   test('작업자는 네 가지 부탁만 받고, 실패해도 읽은 글을 오류에 담지 않는다', async () => {
     const { default: activate } = await import(pathToFileURL(path.join(ROOT, 'worker', 'worker.mjs')));
     const calls = [];
@@ -254,6 +274,11 @@ export default (test, openPage) => {
       }
       const linked = await asks.traits({ homes: rows.slice(-6).map(({ id }) => id) });
       check(Object.keys(linked).length === 6 && Object.values(linked).every(({ role, guide }) => role === 'none' && guide === false), `연결된 폴더의 지침서를 읽습니다: ${JSON.stringify(linked)}`);
+      // A path that ends in dots is another place than it looks.
+      writeFileSync(path.join(bots, 'SOUL.md'), `음악 ${SECRET}`);
+      writeFileSync(path.join(root, '.orca', 'SOUL.md'), `음악 ${SECRET}`);
+      rows.push(...['.', '..'].map((end) => ({ id: end, name: 'Dots', path: bots + path.sep + end, hostId: 'local' })));
+      check(!Object.keys(await asks.traits({ homes: ['.', '..'] })).length, '봇 폴더가 아닌 곳의 지침서를 읽습니다');
       // The place where all bots live may be a link: it is still where Orca keeps them.
       const moved = path.join(root, 'moved');
       mkdirSync(path.join(moved, '.orca'), { recursive: true });
@@ -270,6 +295,7 @@ export default (test, openPage) => {
       return (await asks.places()).map(({ bot, here }) => `${Number(bot)}${Number(here)}`).join();
     };
     check(await places([['C:\\Users\\a b\\.orca\\bots\\bot-1'], ['/Users/a/.orca/bots/bot-1'], ['/home/a/.orca/bots/my bot'], ['/home/a/.orca/bots'], ['/Users/a/orca/bots/x'], ['/Users/a/shop', 'working'], ['/Users/a/shop2', 'permission'], ['/Users/a/shop3', 'done'], ['/Users/a/shop4', 'inactive']]) === '11,11,11,00,00,01,01,00,00', '봇의 폴더나 일하는 곳을 잘못 알아봅니다');
+    check(await places([['/Users/a/.orca/bots/bot-1/'], ['C:\\Users\\a\\.orca\\bots\\bot-1\\'], ['/Users/a/.orca/bots/'], ['/Users/a/.orca/bots/bot-1/work/']]) === '11,11,00,00', '끝에 구분자가 있는 봇의 폴더를 알아보지 못합니다');
     check(await places([['/Users/a/shop', 'done'], ['/Users/a/shop2', 'active'], ['/Users/a/shop3']]) === '01,00,00', '봇이 없을 때 에이전트가 보이지 않습니다');
   });
 
@@ -365,6 +391,46 @@ export default (test, openPage) => {
     await sleep(300);
     check(await page.evaluate(`asked.filter((name) => name === 'letters').length`) === 2, '성공한 뒤에도 다시 읽습니다');
     return page;
+  });
+
+  test('처음에 봇의 목록을 받지 못했어도 나중에 찾은 봇의 지금 상태를 묻는다', async () => {
+    const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; };
+      let first = true; const ask = orca.plugin.request;
+      orca.plugin.request = async (name, input) => { if (name === 'places' && first) { first = false; throw new Error('no'); } return ask(name, input); };
+      window.lists = []; orca.host.call = async (method, { workspaceId }) => { lists.push(workspaceId); return { agents: workspaceId === 'folder:2' ? [{ sessionId: 's', agent: 'claude', state: 'waiting', stateStartedAt: 1 }] : [] }; };`) });
+    await page.until(`asked.includes('letters')`, '편지를 묻지 않습니다');
+    check(await page.evaluate(`document.querySelectorAll('.home').length`) === 0, '목록이 없는데 창문이 있습니다');
+    await page.evaluate(`minutes.forEach((job) => job())`);
+    await page.until(`document.querySelectorAll('.home').length === 3`, '목록을 다시 묻지 않습니다');
+    await page.until(`document.querySelector('[data-bot="r2"]').classList.contains('is-wait')`, '나중에 찾은 봇이 쉬는 것으로 남습니다');
+    await page.evaluate(`minutes.forEach((job) => job()); new Promise((done) => setTimeout(done, 200))`);
+    check(await page.evaluate(`lists.filter((home) => home === 'folder:1').length`) === 1, '쉬는 봇을 1분마다 묻습니다');
+    return page;
+  });
+
+  test('편지를 읽는 사이나 바로 앞에 온 알림이 있으면 한 번 더 읽어, 그때 온 답을 놓치지 않는다', async () => {
+    for (const when of ['during', 'before']) {
+      const page = await openPage('panel/index.html', { still: true, before: STAND_IN(`const ask = orca.plugin.request; window.held = null;
+        orca.plugin.request = async (name, input) => { const answer = await ask(name, input);
+          if (name === 'letters' && asked.filter((one) => one === name).length === 1) { if ('${when}' === 'before') return answer; await new Promise((go) => { held = go; }); } return answer; };
+        const later = window.setTimeout; window.setTimeout = (f, ms) => later(() => { if (f.name === 'look' && '${when}' === 'before' && !asked.includes('letters')) tell('folder:2', 'done', 'success'); f(); }, ms);
+        letters = [{ n: 1, id: 'm1', from: 'folder:1', to: 'folder:2', kind: 'ask', at: Date.now() - 60000 }];`) });
+      const answer = `letters.push({ n: 2, id: 'm2', from: 'folder:2', to: 'folder:1', kind: 'answer', at: Date.now() - 30000, of: 'm1' })`;
+      if (when === 'during') {
+        await page.until('!!held', '편지를 묻지 않습니다');
+        await page.evaluate(`${answer}, tell('folder:2', 'done', 'success'), held()`);
+      } else {
+        await page.until(`asked.includes('letters')`, '편지를 묻지 않습니다');
+        await page.evaluate(answer);
+      }
+      await page.press('[data-tab="mail"]');
+      await page.until(`document.querySelectorAll('.talk.is-wait').length === 1`, '기다리는 답이 없습니다');
+      await page.until(`document.querySelectorAll('.talk.is-wait').length === 0`, `${when}: 온 답을 다시 읽지 않습니다`, 14000);
+      await sleep(2000);
+      check(await page.evaluate(`asked.filter((name) => name === 'letters').length`) === 2, `${when}: 조용해진 뒤에도 읽습니다`);
+      check(!page.problems.length, page.problems.join());
+      await page.close();
+    }
   });
 
   test('봇이 없는 컴퓨터에서는 프로젝트의 에이전트가 그 이름과 종류로 산다', async () => {

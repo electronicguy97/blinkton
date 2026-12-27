@@ -80,6 +80,55 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('상태를 묻지 못한 집은 쉬는 것으로 두지 않고 1분 뒤에 다시 묻는다', async () => {
+    const page = await openPage('tests/statuses.html', { still: true, before: STAND_IN(`window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; };
+      const real = orca.host.call; orca.host.call = async (...a) => { const answer = await real(...a); const code = failing.shift(); if (code) throw Object.assign(new Error(code), { code }); return answer; };
+      window.failing = [];`) });
+    const codes = ['rate_limited', 'unavailable', 'timeout'];
+    for (const [i, code] of codes.entries()) {
+      await page.evaluate(`running['folder:${i}'] = [${JSON.stringify(row(`s${i}`, 'waiting', 1))}]; failing = ['${code}']; look('folder:${i}', '봇 ${i}')`);
+      await page.until(`asked.at(-1) === 'agents.list folder:${i}' && !failing.length`, '묻지 않습니다');
+      await page.evaluate(`minutes.forEach((job) => job())`);
+      await page.until(`document.querySelector('[data-bot="r${i + 1}"]').classList.contains('is-wait')`, `${code} 뒤에 다시 묻지 않습니다`);
+    }
+    await page.evaluate(`for (const home in running) running[home] = []; minutes.forEach((job) => job())`);
+    await page.until(`document.querySelectorAll('.home.is-rest').length === 3`, '끝난 것을 모릅니다');
+    await page.evaluate(`asked.length = 0; minutes.forEach((job) => job()); new Promise((done) => setTimeout(done, 200))`);
+    check(await page.evaluate('asked.length') === 0, '답을 들은 뒤에도 조용한 집을 거듭 묻습니다');
+    return page;
+  });
+
+  test('묻는 사이에 지운 작업 폴더는 늦게 온 옛 대답으로 되살아나지 않는다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`const real = orca.host.call; orca.host.call = async (...a) => { const answer = structuredClone(await real(...a)); if (window.slow) await new Promise((r) => { window.release = r; }); return answer; };`) });
+    await page.evaluate(`tell('identity:1', 's1', 'working'); tell('identity:1', 's1', 'done', { outcome: 'success' }); running['identity:1'] = [${JSON.stringify(row('s1', 'working', 1))}]; window.slow = true; look('identity:1', '작업')`);
+    await page.until('!!window.release', '묻지 않습니다');
+    await page.evaluate(`emit('workspace.removed', { workspaceId: 'x', workspaceListId: 'identity:1', kind: 'worktree', path: '' }); slow = false; release(); new Promise((done) => setTimeout(done, 200))`);
+    check(await seen(page) === '작업:rest' && await notes(page) === 'done', `지운 뒤의 골목이 ${await seen(page)}입니다`);
+    return page;
+  });
+
+  test('언어를 저장하지 못한 알림은 그것이 저장될 때까지 남고, 다음 변화 때 다시 저장한다', async () => {
+    const page = await openPage('tests/statuses.html', { before: STAND_IN(`const set = orca.storage.set; orca.storage.set = (key, value) => (window.full && key === 'language' ? Promise.reject(new Error('full')) : set(key, value));`) });
+    await page.evaluate(`look('folder:1', '대장'); window.full = true`);
+    await page.press('[data-tab="setup"]');
+    await page.press('[data-choice="en"]');
+    await page.until(`!!document.querySelector('.trouble')`, '저장하지 못한 것을 알리지 않습니다');
+    await page.evaluate(`tell('folder:1', 's1', 'working'); new Promise((done) => setTimeout(done, 200))`);
+    check(await page.evaluate(`!!document.querySelector('.trouble') && localStorage.language === '"ko"'`), '저장되지 않았는데 알림이 사라집니다');
+    await page.evaluate(`window.full = false; tell('folder:1', 's1', 'waiting')`);
+    await page.until(`!document.querySelector('.trouble') && localStorage.language === '"en"'`, '다시 저장하지 않습니다');
+    return page;
+  });
+
+  test('저장된 언어가 모르는 값이어도 패널이 열린다', async () => {
+    for (const word of ['constructor', '__proto__', 'fr']) {
+      const page = await openPage('panel/index.html', { language: null, before: `localStorage.setItem('language', '"${word}"'); ${STAND_IN(`orca.plugin = { request: async () => [] };`)}` });
+      check(await page.text('[data-tab="alley"] span') === 'Alley', `${word}이면 탭에 글이 없습니다`);
+      check(!page.problems.length, page.problems.join());
+      await page.close();
+    }
+  });
+
   test('작업 폴더를 지우면 창문이 사라지고, 저장이 안 되면 알리고 다음에 다시 저장한다', async () => {
     const page = await openPage('tests/statuses.html', { before: STAND_IN(`const set = orca.storage.set; orca.storage.set = (...a) => (window.full ? Promise.reject(new Error('full')) : set(...a));`) });
     await page.evaluate(`look('identity:1', '작업')`);

@@ -11,7 +11,7 @@ import { findOrca } from './command.mjs';
 import { chatIn, createLetters, openChat } from './letters.mjs';
 import { traitsIn } from './soul.mjs';
 
-const BOT_HOME = /[\\/]\.orca[\\/]bots[\\/][^\\/]+$/; // on any computer Orca is connected to
+const BOT_HOME = /[\\/]\.orca[\\/]bots[\\/][^\\/]+[\\/]?$/; // on any computer Orca is connected to
 
 // Orca starts a worker in its own folder, and there Windows takes Orca.exe, the app, for the orca command.
 const HERE = fileURLToPath(new URL('.', import.meta.url));
@@ -26,7 +26,7 @@ const orcaCommand = (args) => new Promise((resolve, reject) => {
 });
 
 export default function activate(orca, run = orcaCommand, user = homedir()) {
-  const isMine = (folder) => path.relative(path.join(user, '.orca', 'bots'), path.dirname(folder)) === '';
+  const isMine = (folder) => path.relative(path.join(user, '.orca', 'bots'), path.dirname(path.resolve(folder))) === '';
   const letters = createLetters(run);
   orca.panels.handle('places', async () => {
     const { workspaces } = await orca.host.call('workspace.list', { includeStatus: true });

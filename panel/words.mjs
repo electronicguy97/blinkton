@@ -303,7 +303,7 @@ export const LANGUAGES = { en: 'English', ko: '한국어' }; // each in its own 
 export let t = WORDS.en;
 export let language = 'en';
 export function speak(wanted) {
-  language = WORDS[wanted] ? wanted : 'en';
+  language = Object.hasOwn(WORDS, wanted) ? wanted : 'en';
   t = WORDS[language];
   document.documentElement.lang = language;
 }

@@ -23,13 +23,14 @@ export async function startApp(root, source, storage) {
   let sky = await storage.get('sky') === 'fast' ? 'fast' : 'now';
   const store = await openStore(storage);
   const village = createVillage(store.data);
-  let unkept = false; // the next change tries again
+  const unkept = new Map(); // key to what could not be saved. The next change tries again.
   let lost = false; // the source tries again on its own
   let told = !source.letters; // whether the source said what is on the way. Until then nobody knows.
   // A file dropped beside its place must not open in the panel.
   for (const kind of ['dragover', 'drop']) addEventListener(kind, (event) => event.preventDefault());
 
-  const keep = (key, value) => storage.set(key, value).catch(() => { unkept = true; draw(); });
+  const keep = (key, value) => storage.set(key, value).then(() => saved(key, value), () => { unkept.set(key, value); draw(); });
+  const saved = (key, value) => { if (unkept.get(key) === value && unkept.delete(key)) draw(); };
   const changing = (change) => (...args) => { const result = change(...args); show(); return result; };
   const view = createView(root, {
     // The chat of a bot in Orca, or where this source cannot open it, its page. pane: where the work of a note was done,
@@ -71,7 +72,7 @@ export async function startApp(root, source, storage) {
     const talks = village.talks();
     view.update({
       hour: hourOf(new Date(), sky === 'fast'), sky, first, cleared: village.data.cleared,
-      troubles: [unkept && 'notKept', lost && 'lost'].filter(Boolean),
+      troubles: [unkept.size && 'notKept', lost && 'lost'].filter(Boolean),
       people: village.people(), teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
     });
     clearTimeout(soon);
@@ -79,8 +80,8 @@ export async function startApp(root, source, storage) {
   }
   function show() {
     draw();
-    const kept = (failed) => () => { if (unkept !== failed) { unkept = failed; draw(); } };
-    store.save(village.data).then(kept(false), kept(true));
+    for (const key of ['language', 'sky']) if (unkept.has(key)) keep(key, unkept.get(key));
+    store.save(village.data).then(() => saved('village', true), () => { if (!unkept.has('village')) { unkept.set('village', true); draw(); } });
   }
   const report = Object.fromEntries(['agent', 'roster', 'place', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
   const { letters } = report;
