@@ -9,7 +9,8 @@ import { draw } from '../panel/art/draw.mjs';
 import { Canvas, RAMP } from '../panel/art/engine.mjs';
 import { CHOICES, pick } from '../panel/art/pick.mjs';
 import { drawRopes, drawStreet, layout } from '../panel/art/street.mjs';
-import { drawLot, HOURS, plan } from '../panel/art/town.mjs';
+import { drawLot, HOURS } from '../panel/art/town.mjs';
+import { plan } from '../panel/rules.mjs';
 import { drawHead, drawWindow, FRAMES, WIN_H, WIN_W } from '../panel/art/windows.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');

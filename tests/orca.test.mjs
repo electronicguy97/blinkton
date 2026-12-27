@@ -183,7 +183,7 @@ export default (test, openPage) => {
 
   test('언어와 하늘을 함께 저장하지 못하면, 둘 다 저장될 때까지 알리고 다시 저장한다', async () => {
     const page = await openPage('tests/statuses.html', { before: STAND_IN(`const set = orca.storage.set; window.held = {}; window.mode = 'fail';
-      orca.storage.set = (key, value) => { if (key === 'village' || mode === 'ok') return set(key, value); if (mode === 'fail') return Promise.reject(new Error('full'));
+      orca.storage.set = (key, value) => { if (key.startsWith('v2.') || mode === 'ok') return set(key, value); if (mode === 'fail') return Promise.reject(new Error('full'));
         return new Promise((ok, no) => { held[key] = (fails) => (fails ? no(new Error('full')) : ok(set(key, value))); }); };`) });
     const warned = async (more = '') => page.evaluate(`${more}; new Promise((done) => setTimeout(() => done(!!document.querySelector('.trouble')), 60))`);
     const next = `tell('folder:1', 's1', 'working')`;

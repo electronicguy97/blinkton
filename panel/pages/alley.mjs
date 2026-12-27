@@ -4,8 +4,8 @@ import { CUPS, GLASS, PIN } from '../art/icons.mjs';
 import { drawEmpty, EMPTY_H, EMPTY_W, NOTES } from '../art/notes.mjs';
 import { drawRopes, drawStreet, layout, PLATE_H, ropeColour } from '../art/street.mjs';
 import { drawGround, HOURS, LOT_W } from '../art/town.mjs';
-import { drawWindow, FRAMES, WIN_H, WIN_W } from '../art/windows.mjs';
-import { at, button, calmly, el, face, icon, K, paint } from '../parts.mjs';
+import { FRAMES, WIN_H, WIN_W } from '../art/windows.mjs';
+import { at, button, calmly, el, face, icon, K, paint, strip } from '../parts.mjs';
 import { CUP, LANTERNS, together } from '../rules.mjs';
 import { language, t } from '../words.mjs';
 import { teamCard } from './team.mjs';
@@ -126,7 +126,7 @@ export function alley(ui) {
     if (changed(`home ${bot.id}`, [bot.look, pose])) {
       const n = FRAMES[pose];
       home.pane.style.setProperty('--n', n);
-      home.pane.replaceChildren(paint(Array.from({ length: n }, (_, f) => drawWindow(bot.look, pose, f)), WIN_W, WIN_H, K, n));
+      home.pane.replaceChildren(strip(bot.look, pose));
     }
     home.note.hidden = !bot.note;
     at(home.note, place.x + WIN_W - 12, place.y + WIN_H - 8);
