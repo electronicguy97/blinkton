@@ -1,5 +1,5 @@
 // The alley as a village: every team in a house of its own, every bot without a team in a hut, all along a few short streets.
-import { Canvas } from './engine.mjs';
+import { BAYER, Canvas, RAMP } from './engine.mjs';
 import { HOURS } from './town.mjs';
 import { WIN_W, WIN_H } from './windows.mjs';
 export const UNIT = 32; export const FLOOR = 44; export const WALL = 2; export const HEAD = 24; export const FOOT = 5; export const PATH = 7;
@@ -104,10 +104,19 @@ export function path(l, from, to, track = 0) {
 const steps = (points) => { const out = []; for (let i = 1; i < points.length; i++) { const [ax, ay] = points[i - 1]; const [bx, by] = points[i]; const n = Math.max(Math.abs(bx - ax), Math.abs(by - ay)); for (let q = i > 1 ? 1 : 0; q <= n; q++) out.push([ax + Math.sign(bx - ax) * q, ay + Math.sign(by - ay) * q]); } return out; };
 export const ropeColour = (m) => (m === 'ink' ? 'white' : m);
 export function drawRopes(l, talks, colourOf) {
-  const c = new Canvas(l.width, l.height, 1, true); const track = new Map(); for (const t of talks) if (!track.has(t.from)) track.set(t.from, track.size % 3);
+  if (!talks.length) return { px: null, talks: [] };
+  const track = new Map(); for (const t of talks) if (!track.has(t.from)) track.set(t.from, track.size % 3);
   const used = talks.map((t) => ({ ...t, points: path(l, t.from, t.to, track.get(t.from)) }));
-  for (const t of used) for (const [x, y] of steps(t.points)) for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) c.put(x + a, y + b, 'ink', 0, G(4, 0));
-  for (const t of used) steps(t.points).forEach(([x, y]) => c.put(x, y, ropeColour(colourOf(t.from)), 0, G(5, t.phase === 'wait' ? 4.6 : 5)));
-  for (const t of used) { const [x, y] = t.phase === 'reply' ? t.points[0] : t.points.at(-1); for (const [a, b] of [[0, 0], [-1, 1], [0, 1], [1, 1], [-2, 2], [-1, 2], [0, 2], [1, 2], [2, 2]]) c.put(x + a, y + b, ropeColour(colourOf(t.from)), 0, G(7, 6)); }
-  return { px: c.render(), talks: used };
+  const runs = used.map((t) => steps(t.points));
+  const { width: w, height: h } = l; const px = new Uint8Array(w * h * 4);
+  const dot = (x, y, mat, e) => {
+    x = Math.round(x); y = Math.round(y);
+    if (x < 0 || y < 0 || x >= w || y >= h) return;
+    const c = RAMP[mat][Math.max(0, Math.min(6, Math.round(e + BAYER[y & 3][x & 3] * 0.5)))];
+    const o = (y * w + x) * 4; px[o] = c[0]; px[o + 1] = c[1]; px[o + 2] = c[2]; px[o + 3] = 255;
+  };
+  for (const run of runs) for (const [x, y] of run) for (const [a, b] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) dot(x + a, y + b, 'ink', 0);
+  used.forEach((t, i) => { const m = ropeColour(colourOf(t.from)); const e = t.phase === 'wait' ? 4.6 : 5; for (const [x, y] of runs[i]) dot(x, y, m, e); });
+  for (const t of used) { const m = ropeColour(colourOf(t.from)); const [x, y] = t.phase === 'reply' ? t.points[0] : t.points.at(-1); for (const [a, b] of [[0, 0], [-1, 1], [0, 1], [1, 1], [-2, 2], [-1, 2], [0, 2], [1, 2], [2, 2]]) dot(x + a, y + b, m, 6); }
+  return { px, talks: used };
 }

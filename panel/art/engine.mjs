@@ -11,25 +11,43 @@ const HEX = {
   ink: '0a0c1a 12142a 1f2340 30365a 474f74 6b7691 a3abb5', sky: '17204a 254478 3a6ea5 5b9dc6 8cc7da bfe5e4 effbee',
 };
 export const RAMP = Object.fromEntries(Object.entries(HEX).map(([k, v]) => [k, v.split(' ').map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)))]));
-const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]].map((r) => r.map((v) => (v + 0.5) / 16 - 0.5));
+export const BAYER = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]].map((r) => r.map((v) => (v + 0.5) / 16 - 0.5));
+
+// Maximum total lighting error (in ramp steps) allowed from all culled lights combined.
+const LIGHT_ERR = 0.008;
 
 export class Canvas {
-  constructor(w, h, ambient = 0.3, clear = false) {
-    Object.assign(this, { w, h, ambient, lights: [] });
+  constructor(w, h, ambient = 0.3, clear = false, ox = 0, oy = 0) {
+    Object.assign(this, { w, h, ox, oy, ambient, lights: [], litCells: 0 });
     const n = w * h;
     this.mat = new Array(n).fill(clear ? null : 'ink'); this.b = new Float32Array(n); this.e = new Float32Array(n).fill(-1);
     this.sh = new Float32Array(n).fill(1); this.z = new Float32Array(n);
     this.nx = new Float32Array(n); this.ny = new Float32Array(n); this.nz = new Float32Array(n).fill(1);
   }
-  put(x, y, mat, b = 0, { z = 4, e = -1, n } = {}) {
-    x = Math.round(x); y = Math.round(y);
+  clone() {
+    const c = Object.create(Canvas.prototype);
+    Object.assign(c, { w: this.w, h: this.h, ox: this.ox, oy: this.oy, ambient: this.ambient, lights: this.lights.slice(), litCells: 0 });
+    c.mat = this.mat.slice(); c.b = this.b.slice(); c.e = this.e.slice(); c.sh = this.sh.slice(); c.z = this.z.slice();
+    c.nx = this.nx.slice(); c.ny = this.ny.slice(); c.nz = this.nz.slice();
+    return c;
+  }
+  put(x, y, mat, b = 0, o) {
+    x = Math.round(x) - this.ox; y = Math.round(y) - this.oy;
     if (x < 0 || y < 0 || x >= this.w || y >= this.h) return;
     const i = y * this.w + x;
-    this.mat[i] = mat; this.b[i] = b; this.e[i] = e; this.z[i] = z; this.sh[i] = 1;
-    [this.nx[i], this.ny[i], this.nz[i]] = n ?? [0, 0, 1];
+    this.mat[i] = mat; this.b[i] = b; this.sh[i] = 1;
+    if (o) {
+      this.z[i] = o.z ?? 4; this.e[i] = o.e ?? -1;
+      const n = o.n;
+      if (n) { this.nx[i] = n[0]; this.ny[i] = n[1]; this.nz[i] = n[2]; } else { this.nx[i] = 0; this.ny[i] = 0; this.nz[i] = 1; }
+    } else {
+      this.z[i] = 4; this.e[i] = -1; this.nx[i] = 0; this.ny[i] = 0; this.nz[i] = 1;
+    }
   }
   rect(x, y, w, h, mat, b = 0, { edge = 0, ...o } = {}) {
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const j0 = Math.max(0, Math.floor(this.oy - y) - 1); const j1 = Math.min(h, Math.ceil(this.oy + this.h - y) + 1);
+    const i0 = Math.max(0, Math.floor(this.ox - x) - 1); const i1 = Math.min(w, Math.ceil(this.ox + this.w - x) + 1);
+    for (let j = j0; j < j1; j++) for (let i = i0; i < i1; i++) {
       let q = b;
       if (edge && w > 1 && h > 1) q += (j === 0 ? edge : 0) + (i === 0 ? edge * 0.5 : 0) - (j === h - 1 ? edge : 0) - (i === w - 1 ? edge * 0.7 : 0);
       this.put(x + i, y + j, mat, q, o);
@@ -45,18 +63,23 @@ export class Canvas {
   }
   // A rounded solid: p 2 is an oval, 6 nearly a box. taper widens it downwards. The normal gives it volume.
   solid(cx, cy, rx, ry, mat, b = 0, { p = 2, taper = 0, clip, flat = 0.35, ...o } = {}) {
-    for (let y = Math.floor(cy - ry - 1); y <= cy + ry + 1; y++) for (let x = Math.floor(cx - rx * 1.4 - 1); x <= cx + rx * 1.4 + 1; x++) {
+    const y0 = Math.max(this.oy, Math.floor(cy - ry - 1)); const y1 = Math.min(this.oy + this.h - 1, Math.floor(cy + ry + 1));
+    const x0 = Math.max(this.ox, Math.floor(cx - rx * 1.4 - 1)); const x1 = Math.min(this.ox + this.w - 1, Math.floor(cx + rx * 1.4 + 1));
+    const n = [0, 0, 1]; const opt = { ...o, n };
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       const v = (y - cy) / ry; const u = (x - cx) / (rx * (1 + taper * v));
       const r = Math.abs(u) ** p + Math.abs(v) ** p;
       if (!(r <= 1) || (clip && !clip(x, y))) continue;
       const a = Math.sign(u) * Math.abs(u) ** (p - 1); const c = Math.sign(v) * Math.abs(v) ** (p - 1); const d = Math.sqrt(1 - r) + flat;
-      const l = Math.hypot(a, c, d); this.put(x, y, mat, b, { ...o, n: [a / l, c / l, d / l] });
+      const l = Math.hypot(a, c, d); n[0] = a / l; n[1] = c / l; n[2] = d / l; this.put(x, y, mat, b, opt);
     }
   }
   blob(cx, cy, rx, ry, mat, b = 0, o = {}) { this.solid(cx, cy, rx, ry, mat, b, o); }
   poly(pts, mat, b = 0, o) {
     const ys = pts.map((p) => p[1]); const xs = pts.map((p) => p[0]);
-    for (let y = Math.floor(Math.min(...ys)); y <= Math.max(...ys); y++) for (let x = Math.floor(Math.min(...xs)); x <= Math.max(...xs); x++) {
+    const y0 = Math.max(this.oy, Math.floor(Math.min(...ys))); const y1 = Math.min(this.oy + this.h - 1, Math.floor(Math.max(...ys)));
+    const x0 = Math.max(this.ox, Math.floor(Math.min(...xs))); const x1 = Math.min(this.ox + this.w - 1, Math.floor(Math.max(...xs)));
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
       let inside = false; let near = false;
       for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
         const [ax, ay] = pts[i]; const [bx, by] = pts[j];
@@ -67,21 +90,73 @@ export class Canvas {
       if (inside || near) this.put(x, y, mat, b, o);
     }
   }
-  shade(test, k = 0.5) { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (test(x, y)) this.sh[y * this.w + x] *= k; }
+  shade(test, k = 0.5) { for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) if (test(x + this.ox, y + this.oy)) this.sh[y * this.w + x] *= k; }
   light(x, y, z, r, i) { this.lights.push([x, y, z, r, i]); }
   // RGBA bytes
   // tint: multiply and add per channel, for the colour of the hour; clear cells (mat null) stay transparent.
   render(tint = [[1, 1, 1], [0, 0, 0]]) {
-    const out = new Uint8Array(this.w * this.h * 4);
-    for (let y = 0; y < this.h; y++) for (let x = 0; x < this.w; x++) {
-      const i = y * this.w + x; if (this.mat[i] === null) continue; let l = this.ambient;
-      for (const [lx, ly, lz, r, k] of this.lights) {
-        const dx = lx - x; const dy = ly - y; const dz = lz - this.z[i]; const q = Math.hypot(dx, dy, dz);
-        l += k * Math.max(0, Math.min(1, (dx * this.nx[i] + dy * this.ny[i] + dz * this.nz[i]) / q)) / (1 + (q / r) ** 2);
+    const { w, h, ox, oy, mat, b, e, sh, z, nx, ny, nz, lights, ambient } = this;
+    const n = w * h; const nl = lights.length;
+    let lit = null; let evals = 0;
+    if (nl) {
+      lit = new Float32Array(n).fill(ambient);
+      const active = new Uint8Array(n); const curved = []; let minZ = Infinity;
+      for (let i = 0; i < n; i++) if (mat[i] !== null && e[i] < 0) {
+        if (z[i] < minZ) minZ = z[i];
+        if (nx[i] === 0 && ny[i] === 0 && nz[i] === 1) active[i] = 1; else { active[i] = 2; curved.push(i); }
       }
-      const glow = this.e[i] >= 0; const t = glow ? this.e[i] : l * this.sh[i] * 6.2 + this.b[i];
-      const c = RAMP[this.mat[i]][Math.max(0, Math.min(6, Math.round(t + BAYER[y % 4][x % 4] * (glow ? 0.5 : 0.36))))];
-      for (let q = 0; q < 3; q++) out[i * 4 + q] = Math.max(0, Math.min(255, c[q] * tint[0][q] + tint[1][q])); out[i * 4 + 3] = 255;
+      const eps = LIGHT_ERR / (6.2 * nl);
+      for (let li = 0; li < nl; li++) {
+        const L = lights[li]; const lx = L[0] - ox; const ly = L[1] - oy; const lz = L[2]; const r = L[3]; const k = L[4];
+        if (k <= eps) continue;
+        const r2 = r * r; const kR2 = k * r2; const gen = r * Math.sqrt(k / eps - 1); const maxDz = lz - minZ;
+        if (maxDz > 0) {
+          const flat = Math.cbrt(kR2 * maxDz / eps); const reach = gen < flat ? gen : flat; const reach2 = reach * reach;
+          const y0 = Math.max(0, Math.ceil(ly - reach)); const y1 = Math.min(h - 1, Math.floor(ly + reach));
+          for (let y = y0; y <= y1; y++) {
+            const dy = ly - y; const dy2 = dy * dy; const span = Math.sqrt(Math.max(0, reach2 - dy2));
+            const x0 = Math.max(0, Math.ceil(lx - span)); const x1 = Math.min(w - 1, Math.floor(lx + span));
+            const row = y * w;
+            for (let x = x0; x <= x1; x++) {
+              const i = row + x; if (active[i] !== 1) continue;
+              const dz = lz - z[i]; if (dz <= 0) continue;
+              evals++;
+              const dx = lx - x; const q2 = dx * dx + dy2 + dz * dz;
+              lit[i] += kR2 * dz / (Math.sqrt(q2) * (r2 + q2));
+            }
+          }
+        }
+        if (curved.length) {
+          const gReach2 = gen * gen;
+          for (let ci = 0; ci < curved.length; ci++) {
+            const i = curved[ci]; const x = i % w; const y = (i - x) / w;
+            const dx = lx - x; const dy = ly - y; const d2 = dx * dx + dy * dy;
+            if (d2 > gReach2) continue;
+            const dz = lz - z[i]; const dot = dx * nx[i] + dy * ny[i] + dz * nz[i];
+            if (dot <= 0) continue;
+            evals++;
+            const q2 = d2 + dz * dz; const q = Math.sqrt(q2);
+            lit[i] += kR2 * (dot >= q ? 1 : dot / q) / (r2 + q2);
+          }
+        }
+      }
+    }
+    this.litCells = evals;
+    const out = new Uint8Array(n * 4);
+    const m0 = tint[0][0]; const m1 = tint[0][1]; const m2 = tint[0][2];
+    const a0 = tint[1][0]; const a1 = tint[1][1]; const a2 = tint[1][2];
+    for (let y = 0; y < h; y++) {
+      const brow = BAYER[(y + oy) & 3]; const row = y * w;
+      for (let x = 0; x < w; x++) {
+        const i = row + x; const m = mat[i]; if (m === null) continue;
+        const glow = e[i] >= 0; const t = glow ? e[i] : (lit ? lit[i] : ambient) * sh[i] * 6.2 + b[i];
+        const c = RAMP[m][Math.max(0, Math.min(6, Math.round(t + brow[(x + ox) & 3] * (glow ? 0.5 : 0.36))))];
+        const o = i * 4;
+        out[o] = Math.max(0, Math.min(255, c[0] * m0 + a0));
+        out[o + 1] = Math.max(0, Math.min(255, c[1] * m1 + a1));
+        out[o + 2] = Math.max(0, Math.min(255, c[2] * m2 + a2));
+        out[o + 3] = 255;
+      }
     }
     return out;
   }

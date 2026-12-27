@@ -1,7 +1,7 @@
 // Small things every page is made of.
 import { Canvas } from './art/engine.mjs';
 import { INK } from './art/notes.mjs';
-import { drawHead } from './art/windows.mjs';
+import { drawHead, drawWindow, FRAMES, WIN_H, WIN_W } from './art/windows.mjs';
 import { language, t } from './words.mjs';
 
 export const K = 2; // one cell is two pixels, in every width
@@ -36,11 +36,34 @@ export function icon(rows) {
   return paint(canvas.render(), rows[0].length, rows.length);
 }
 
-const faces = new Map(); // look to its picture: the same face is on many pages
+// Keeps up to limit entries by most recent use; pixels are shared, each call paints a fresh canvas.
+export const CACHE_LIMIT = 120;
+function remember(limit) {
+  const kept = new Map();
+  return (key, make) => {
+    if (kept.has(key)) {
+      const value = kept.get(key);
+      kept.delete(key);
+      kept.set(key, value);
+      return value;
+    }
+    const value = make();
+    kept.set(key, value);
+    if (kept.size > limit) kept.delete(kept.keys().next().value);
+    return value;
+  };
+}
+
+const faces = remember(CACHE_LIMIT); // look to its picture: the same face is on many pages
 export function face(look, k = 2) {
-  const key = JSON.stringify(look);
-  if (!faces.has(key)) faces.set(key, drawHead(look));
-  return paint(faces.get(key), 26, 24, k);
+  return paint(faces(JSON.stringify(look), () => drawHead(look)), 26, 24, k);
+}
+
+const strips = remember(CACHE_LIMIT); // [look, pose] to its frames
+export function strip(look, pose, k = K) {
+  const n = FRAMES[pose];
+  const frames = strips(JSON.stringify([look, pose]), () => Array.from({ length: n }, (_, f) => drawWindow(look, pose, f)));
+  return paint(frames, WIN_W, WIN_H, k, n);
 }
 
 export const at = (node, x, y, w, h) => {
