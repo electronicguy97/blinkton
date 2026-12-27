@@ -6,7 +6,7 @@ import { lotsOf, shownOf } from './rules.mjs';
 import { pairOf } from './teams.mjs';
 import { logged } from './log.mjs';
 import { createVillage } from './village.mjs';
-import { keeper, openStore } from './store.mjs';
+import { keeper, openStore, paced } from './store.mjs';
 import { createView } from './view.mjs';
 import { language, speak, t } from './words.mjs';
 
@@ -30,12 +30,14 @@ export function skiesSince(from, to = Date.now(), fast = false) {
   return [...new Set(skies)];
 }
 
-export async function startApp(root, source, storage) {
+export async function startApp(root, source, bridge) {
+  const storage = paced(bridge);
   const chosen = await storage.get('language');
   speak(chosen);
+  const isSeen = () => root.clientWidth > 0 && !document.hidden;
   let first = !chosen; // until a language is chosen
   let sky = await storage.get('sky') === 'fast' ? 'fast' : 'now';
-  const store = await openStore(storage);
+  const store = await openStore(storage, undefined, () => (isSeen() ? 1000 : 5000)); // the panel that is seen hears the same
   const village = logged(createVillage(store.data));
   const settings = keeper(storage, () => draw());
   let unkept = false; // whether the town could not be saved. The next change tries again.
@@ -172,14 +174,11 @@ export async function startApp(root, source, storage) {
     kept = false;
     queueMicrotask(() => { kept = true; save(); });
   }
+  const log = { ...village, adopt(...args) { village.adopt(...args); draw(); } };
   // look: also when nothing changed here, for another panel may have saved.
   function save(look = false) {
     settings.again();
-    let mark = village.mark();
-    store.save(village.data, {
-      look,
-      merge(theirs) { village.adopt(theirs); mark = Math.max(mark, village.mark()); draw(); },
-    }).then(() => { village.saved(mark); saved(true); }, () => saved(false));
+    store.save(village.data, { look, log }).then(() => saved(true), () => saved(false));
   }
   const report = Object.fromEntries(['agent', 'roster', 'place', 'only', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
   const { letters } = report;
@@ -187,7 +186,7 @@ export async function startApp(root, source, storage) {
   report.lost = (is) => { if (lost !== is) { lost = is; draw(); } };
   // The minutes on the pages, a new hour and a new day, which begins when somebody sees it.
   const minute = () => {
-    if (root.clientWidth && !document.hidden) { village.tick(); village.collect(); drop(); }
+    if (isSeen()) { village.tick(); village.collect(); drop(); }
     show();
     save(true);
   };

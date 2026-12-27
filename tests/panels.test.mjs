@@ -19,15 +19,29 @@ function memory(slow = () => 0) {
 async function panel(storage) {
   const store = await openStore(storage);
   const village = logged(createVillage(store.data));
-  return { village, save: async (look = false) => {
-    let mark = village.mark();
-    await store.save(village.data, { look, merge(theirs) { village.adopt(theirs); mark = Math.max(mark, village.mark()); } });
-    village.saved(mark);
-  } };
+  return { village, save: (look = false) => store.save(village.data, { look, log: village }) };
+}
+// Holds or breaks one call: gate.on('set', 'v2.head') answers a promise that is done when the call came, and gate.go() lets it go on.
+function gated(storage) {
+  let wish = null;
+  const call = async (method, key, value) => {
+    if (wish?.method !== method || wish.key !== key) return storage[method](key, value);
+    const { late, came, go } = wish;
+    wish = null;
+    if (late) await storage[method](key, value);
+    came();
+    await go;
+    if (!late) await storage[method](key, value);
+    return undefined;
+  };
+  const gate = {
+    on(method, key, late = false) { let came; let go; const all = { method, key, late, go: new Promise((done, fail) => { go = done; gate.fail = () => fail(new Error('reply lost')); }) }; const here = new Promise((done) => { came = done; }); wish = { ...all, came }; gate.go = go; return here; },
+  };
+  return [{ get: (key) => call('get', key), set: (key, value) => call('set', key, value), delete: (key) => call('delete', key) }, gate];
 }
 const read = async (storage) => (await openStore(storage)).data;
 const HOUR = 3600000; // works further apart than this are a note each
-const work = (home, n) => ({ home, key: `${home} ${n}`, pane: `p${n}`, state: 'done', outcome: 'done', at: T + 2 * n * HOUR, since: T + 2 * n * HOUR });
+const work = (home, n, outcome = 'done', key = `${home} ${n}`) => ({ home, key, pane: `p${n}`, state: 'done', outcome, at: T + 2 * n * HOUR, since: T + 2 * n * HOUR });
 async function two(slow) {
   const storage = memory(slow);
   const a = await panel(storage);
@@ -109,5 +123,148 @@ export default (test) => {
       assert.equal(left + cleared, works, `${round}번째에 일 ${works}, 남은 쪽지 ${left}, 치운 쪽지 ${cleared}`);
       assert.deepEqual(panels[0].village.data, panels[1].village.data, `${round}번째에 두 패널이 다릅니다`);
     }));
+  });
+
+  test('빈 마을을 두 곳에서 처음 열고 차례로 저장해도 둘 다 남고, 새 봇의 별명이 바뀌지 않는다', async () => {
+    const storage = memory();
+    const [a, b] = [await panel(storage), await panel(storage)];
+    a.village.place({ home: 'x', name: 'x', bot: true, near: true });
+    a.village.agent(work('x', 1, 'failed'));
+    a.village.call('r1', '알파');
+    await a.save();
+    b.village.place({ home: 'y', name: 'y', bot: true, near: true });
+    b.village.call('r1', '베타');
+    b.village.tick(T + 86400000);
+    await b.save();
+    await a.save(true);
+    const { residents } = await read(storage);
+    assert.deepEqual(residents.map(({ id, home, nick, notes }) => [id, home, nick, notes.length]), [['r1', 'x', '알파', 1], ['r2', 'y', '베타', 0]]);
+  });
+
+  test('다른 패널의 마지막 쓰기가 늦어 저장한 것을 덮어도 다음에 되살린다', async () => {
+    const [storage, a] = await two();
+    const [slow, gate] = gated(storage);
+    const b = await panel(slow);
+    b.village.plant(1, 'yellow', T);
+    const here = gate.on('set', 'v2.head');
+    const saving = b.save();
+    await here;
+    a.village.plant(0, 'red', T);
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    gate.go();
+    await saving;
+    await a.save(true);
+    await b.save(true);
+    for (const { beds, residents } of [await read(storage), a.village.data, b.village.data]) assert.deepEqual([beds[0]?.colour, beds[1]?.colour, residents[0].notes.length], ['red', 'yellow', 1]);
+  });
+
+  test('쓰는 사이에 생긴 일을 저장한 것으로 치지 않고, 대답만 잃은 저장은 다시 세지 않는다', async () => {
+    const [storage, first, b] = await two();
+    const [slow, gate] = gated(storage);
+    const a = await panel(slow);
+    a.village.call('r1', '하나');
+    let here = gate.on('set', 'v2.head', true);
+    const saves = [a.save()];
+    await here;
+    a.village.agent(work('x', 1, 'failed'));
+    saves.push(a.save(true));
+    gate.go();
+    await Promise.all(saves);
+    assert.equal((await read(storage)).residents[0].notes.length, 1);
+    a.village.agent({ ...work('y', 2), state: 'work', outcome: undefined });
+    a.village.agent(work('y', 3, 'done', `y 2`));
+    here = gate.on('set', 'v2.head', true);
+    const lost = a.save();
+    await here;
+    gate.fail();
+    await assert.rejects(lost);
+    await b.save(true);
+    b.village.clear('r2', structuredClone(b.village.notes('r2')), T);
+    await b.save();
+    await a.save(true);
+    await first.save(true);
+    for (const { residents, cleared, days } of [await read(storage), first.village.data]) assert.deepEqual([residents[1].notes.length, cleared, Object.values(days).reduce((sum, { works }) => sum + (works?.r2?.done ?? 0), 0)], [0, 1, 1]);
+  });
+
+  test('패널마다 다르게 모인 쪽지를 치워도 읽은 일만 치운다', async () => {
+    const near = (home, n, outcome) => ({ ...work(home, 0, outcome, `${home} ${n}`), pane: `p${n}`, at: T + n * 5000, since: T + n * 5000 });
+    // The same moment, other works.
+    let [storage, a, b] = await two();
+    a.village.agent({ ...near('x', 1, 'failed') });
+    b.village.agent({ ...near('x', 1), key: 'other', pane: 'p2' });
+    b.village.clear('r1', structuredClone(b.village.notes('r1')), T);
+    await a.save();
+    await b.save();
+    assert.deepEqual((await read(storage)).residents[0].notes.map(({ outcome, pane }) => [outcome, pane]), [['failed', 'p1']]);
+    // Read together here, and apart there.
+    [storage, a] = await two();
+    a.village.agent(near('x', 1));
+    await a.save();
+    b = await panel(storage);
+    const c = await panel(storage);
+    a.village.agent(near('x', 2, 'failed'));
+    a.village.agent(near('x', 3));
+    b.village.agent(near('x', 3));
+    b.village.clear('r1', structuredClone(b.village.notes('r1')), T);
+    await a.save();
+    await b.save();
+    assert.deepEqual((await read(storage)).residents[0].notes.map(({ outcome, pane, count }) => [outcome, pane, count]), [['failed', 'p2', undefined]]);
+    c.village.agent(near('x', 4));
+    c.village.clear('r1', structuredClone(c.village.notes('r1')), T);
+    await c.save();
+    assert.deepEqual((await read(storage)).residents[0].notes.map(({ pane }) => pane), ['p2']);
+  });
+
+  test('되돌린 쪽지를 다른 패널에서 치워도 다시 세지 않고, 강아지가 새로 가져간 것은 돌려주지 않는다', async () => {
+    let [storage, a] = await two();
+    a.village.agent(work('x', 1, 'failed'));
+    a.village.agent(work('x', 2, 'failed'));
+    await a.save();
+    let b = await panel(storage);
+    const list = a.village.keepsake([['r1', a.village.notes('r1')]]);
+    a.village.clear('r1', list[0][1], T);
+    await a.save();
+    a.village.giveBack(list);
+    await a.save();
+    b.village.clear('r1', structuredClone(b.village.notes('r1')), T);
+    await b.save();
+    assert.equal((await read(storage)).cleared, 2);
+    [storage, a] = await two();
+    a.village.agent(work('x', 1));
+    a.village.collect(T + 3 * 86400000);
+    await a.save();
+    b = await panel(storage);
+    a.village.dogGivesBack();
+    a.village.clear('r1', structuredClone(a.village.notes('r1')), T);
+    a.village.agent(work('x', 2));
+    a.village.collect(T + 4 * 86400000);
+    await a.save();
+    b.village.dogGivesBack();
+    await b.save();
+    const { taken, residents } = await read(storage);
+    assert.deepEqual([taken.notes.flatMap(([, notes]) => notes.map(({ pane }) => pane)), residents[0].notes.filter(({ pane }) => pane === 'p2').length], [['p2'], 0]);
+  });
+
+  test('저장하지 못하는 동안 같은 것을 수천 번 들어도 본 적 없는 실패를 잃지 않고, 지운 집을 되살리지 않는다', async () => {
+    const [storage, a, b] = await two();
+    a.village.agent(work('x', 1, 'failed'));
+    for (let i = 0; i < 6000; i += 1) a.village.place({ home: 'xy'[i % 2], name: 'xy'[i % 2], bot: true, near: true });
+    b.village.only(['x']);
+    b.village.plant(0, 'red', T);
+    await b.save();
+    await a.save();
+    const { residents, beds } = await read(storage);
+    assert.deepEqual([residents.map(({ home, notes }) => [home, notes.length]), beds[0].colour], [[['x', 1]], 'red']);
+  });
+
+  test('Orca가 너무 많다고 돌려보낸 저장은 조금 뒤 다시 한다', async () => {
+    const [storage, a] = await two();
+    let refused = 0;
+    const full = { ...storage, set: async (key, value) => { if (refused < 2) { refused += 1; throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' }); } return storage.set(key, value); } };
+    const b = await panel(full);
+    b.village.plant(0, 'red', T);
+    await b.save();
+    assert.deepEqual([refused, (await read(storage)).beds[0].colour, a.village.data.beds], [2, 'red', undefined]);
   });
 };

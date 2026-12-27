@@ -21,15 +21,25 @@ const OLD = 48 * 60 * 60000; // after so long the dog takes a note along
 const MISSED = 200; // so many messages are kept in mind whose bots are not known yet: Orca lists no more
 
 const spoiled = (outcome) => outcome === 'failed' || outcome === 'stopped';
-// The same note in the villages of two panels: numbers are given in each.
-const first = ({ from, at }) => from ?? at;
-const isSame = (a, b) => a.n === b.n && first(a) === first(b);
+// Every work has a mark, the same in all panels, and a note tells which it is about: works = [[mark, at, pane]], the last ones
+// of many. So a note can be put away or given back where another panel made it out of other works.
+const WORKS = 40;
+const PUT = 400; // works that were put away and counted are kept in mind, so none counts twice
+function markOf(...words) {
+  let sum = 2166136261;
+  for (const char of words.join(' ')) sum = Math.imul(sum ^ char.codePointAt(0), 16777619);
+  return (sum >>> 0).toString(36);
+}
+const marksOf = ({ works }) => (works ?? []).map(([mark]) => mark);
+const isWhole = ({ works, count }) => works?.length === (count ?? 1);
+const isSame = (a, b) => (isWhole(a) && isWhole(b) ? marksOf(a).some((mark) => marksOf(b).includes(mark)) : a.n === b.n && a.outcome === b.outcome && (a.from ?? a.at) === (b.from ?? b.at));
 const both = (...lists) => [...new Set(lists.flatMap((list) => list ?? []))];
 
 export const emptyVillage = () => ({ version: 2, next: 1, residents: [], seen: {}, cleared: 0 });
 
 export function createVillage(data = emptyVillage()) {
   const now = new Map(); // agent key to { home, state }: what runs at this moment, never saved
+  let again = false; // whether changes are made once more in the village of another panel
   let asked = []; // what bots asked each other lately, never saved: [{ id, from, to, kind, at, answered }]
   const at = (home) => data.residents.find((resident) => resident.home === home);
   const who = (id) => data.residents.find((resident) => resident.id === id);
@@ -151,18 +161,19 @@ export function createVillage(data = emptyVillage()) {
 
   // A bot can end a hundred works in a day. Those that end alike within an hour are one note.
   // A note is never changed, only replaced: the owner may be reading it. n: its number, the same as long as it is there.
-  function write(resident, outcome, reported, pane) {
+  function write(resident, outcome, reported, pane, mark) {
     const { notes } = resident;
+    const work = [mark, reported, ...(pane ? [pane] : [])];
     const last = notes.at(-1);
     const from = last?.from ?? last?.at;
     let written;
     if (last?.outcome === outcome && !last.counted && (!spoiled(outcome) || (last.pane ?? null) === (pane ?? null)) && // what failed is looked at chat by chat
       reported >= from && reported - from < STRETCH) {
       const later = reported >= last.at ? { at: reported, ...(pane && { pane }) } : {}; // the chat is the one that ended last
-      written = { ...last, from, count: (last.count ?? 1) + 1, ...later };
+      written = { ...last, from, count: (last.count ?? 1) + 1, ...later, works: [...(last.works ?? []), work].slice(-WORKS) };
       notes[notes.length - 1] = written;
     } else {
-      written = numbered({ outcome, at: reported, ...(pane && { pane }) });
+      written = numbered({ outcome, at: reported, ...(pane && { pane }), works: [work] });
       notes.push(written);
       notes.sort((a, b) => a.at - b.at); // one can be told late
     }
@@ -185,8 +196,9 @@ export function createVillage(data = emptyVillage()) {
     const [a, b] = kind;
     const { with: _, n, pane, ...rest } = b;
     const helped = both(a.with, b.with);
-    const same = pane && pane === a.pane && { pane }; // of two chats: none
-    notes[notes.indexOf(b)] = numbered({ ...rest, ...same, from: a.from ?? a.at, count: (a.count ?? 1) + (b.count ?? 1), ...(helped.length && { with: helped }) });
+    const same = pane && pane === a.pane ? { pane } : (a.pane || pane || a.mixed) && { mixed: true }; // of two chats: none
+    const works = [...(a.works ?? []), ...(b.works ?? [])].slice(-WORKS);
+    notes[notes.indexOf(b)] = numbered({ ...rest, ...same, from: a.from ?? a.at, count: (a.count ?? 1) + (b.count ?? 1), works, ...(helped.length && { with: helped }) });
     notes.splice(notes.indexOf(a), 1);
   }
 
@@ -207,6 +219,8 @@ export function createVillage(data = emptyVillage()) {
   function finish({ home, key, state, since, at: reported, outcome = null, pane }, listed) {
     const before = data.seen[key];
     const done = state === 'done';
+    const mark = markOf(key, since ?? reported, outcome);
+    if (again && (done ? data.put?.includes(mark) || at(home).notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
     const isNew = before
       ? !before.done || (since !== null && since > before.at + SLACK)
       : !listed && since !== null && reported - since < FRESH;
@@ -214,7 +228,7 @@ export function createVillage(data = emptyVillage()) {
     const keys = Object.keys(data.seen);
     if (keys.length > REMEMBER) delete data.seen[keys.reduce((a, b) => (data.seen[a].at <= data.seen[b].at ? a : b))];
     if (!done || !isNew || outcome === 'superseded') return;
-    write(at(home), outcome, reported, pane);
+    write(at(home), outcome, reported, pane, mark);
     happen(data, { type: 'work.ended', bot: at(home).id, outcome: outcome ?? 'unknown', at: reported });
   }
 
@@ -224,8 +238,15 @@ export function createVillage(data = emptyVillage()) {
   }
 
   // From a village of an earlier version.
-  for (const { notes } of data.residents) for (const [i, note] of notes.entries()) if (!note.n) notes[i] = numbered(note);
-  settle();
+  function complete() {
+    for (const { id, notes } of data.residents) for (const [i, note] of notes.entries()) {
+      const one = note.n ? note : numbered(note);
+      if (note.works || (note.n && note.count > 1)) continue;
+      notes[i] = one.works || one.count > 1 ? one : { ...one, works: [[markOf(id, one.n, one.at, one.outcome), one.at, ...(one.pane ? [one.pane] : [])]] };
+    }
+    settle();
+  }
+  complete();
   const askedOften = () => Object.values(data.pairs ?? {}).reduce((sum, { asks }) => sum + asks, 0);
   const standing = () => lotsOf(data).filter(({ full }) => full).map(({ id }) => id);
   // What there was at the last look at the board. Whoever comes from an earlier version is told once what is new here.
@@ -268,12 +289,12 @@ export function createVillage(data = emptyVillage()) {
       const heard = data.heard ?? Infinity; // whatever was sent before the first look is no work of this village
       data.firstHeard ??= data.heard ?? list.at(-1)?.n ?? 0;
       const last = list.at(-1);
-      // Orca began to number from the start again: everything newer than the last look is new.
-      const again = last && last.n < (data.counted ?? 0) && last.at > (data.countedAt ?? Infinity);
-      const counted = again ? -1 : data.counted ?? 0; // unlike the work of this village, talk from before it counts for the teams
+      // Orca began to number from the start anew: everything newer than the last look is new.
+      const anew = last && last.n < (data.counted ?? 0) && last.at > (data.countedAt ?? Infinity);
+      const counted = anew ? -1 : data.counted ?? 0; // unlike the work of this village, talk from before it counts for the teams
       const twice = new Set(); // numbers in this very list
-      const missed = new Set(again ? [] : data.missed); // numbers of messages that came before both bots were known
-      const isNew = ({ n, at: sent }) => (again ? sent > data.countedAt : n > counted || missed.has(n));
+      const missed = new Set(anew ? [] : data.missed); // numbers of messages that came before both bots were known
+      const isNew = ({ n, at: sent }) => (anew ? sent > data.countedAt : n > counted || missed.has(n));
       asked = [];
       for (const letter of list) {
         const { n, id, from, to, kind, at: sent, of } = letter;
@@ -288,14 +309,14 @@ export function createVillage(data = emptyVillage()) {
         if (!fresh) continue;
         if (!a || !b) { missed.add(n); continue; }
         happen(data, { type: kind === 'answer' ? 'mail.answered' : 'mail.asked', pair: pairOf(a.id, b.id), at: sent });
-        if (kind === 'answer' && (again || n > heard || (missed.has(n) && n > data.firstHeard))) answered(a, b.id, sent);
+        if (kind === 'answer' && (anew || n > heard || (missed.has(n) && n > data.firstHeard))) answered(a, b.id, sent);
         missed.delete(n);
       }
       if (last) {
-        data.heard = again ? last.n : Math.max(data.heard ?? 0, last.n);
-        data.counted = again ? last.n : Math.max(counted, last.n);
+        data.heard = anew ? last.n : Math.max(data.heard ?? 0, last.n);
+        data.counted = anew ? last.n : Math.max(counted, last.n);
         data.countedAt = Math.max(data.countedAt ?? 0, ...list.map(({ at: sent }) => sent)); // clocks differ
-        if (again) data.firstHeard = 0;
+        if (anew) data.firstHeard = 0;
       } else data.heard ??= 0;
       if (missed.size) data.missed = [...missed].slice(-MISSED); else delete data.missed;
       if (heard === Infinity) data.visit = { ...data.visit, asks: askedOften() }; // talk from before is no news
@@ -394,19 +415,32 @@ export function createVillage(data = emptyVillage()) {
       let put = 0;
       let done = 0;
       const pairs = [];
+      let parted = false;
       for (const seen of [...read]) {
-        const i = resident.notes.findIndex((note) => isSame(note, seen));
-        if (i < 0) continue; // put away already
+        const marks = new Set(isWhole(seen) ? marksOf(seen) : []);
+        const gone = []; // marks of works that are put away now
+        let some = false;
+        for (const now of resident.notes.filter((note) => isSame(note, seen))) {
+          some = true;
+          const whole = isWhole(now) && marks.size;
+          const works = whole ? now.works.filter(([mark]) => !marks.has(mark)) : (now.works ?? []).slice(-Math.max(0, (now.count ?? 1) - (seen.count ?? 1)) || Infinity);
+          const more = whole ? works.length : Math.max(0, (now.count ?? 1) - (seen.count ?? 1));
+          const later = (now.with ?? []).filter((other) => !seen.with?.includes(other));
+          if (!seen.counted && !now.counted) pairs.push(...both(seen.with, more ? [] : later).map((other) => pairOf(id, other)));
+          parted ||= more > 0;
+          gone.push(...marksOf(now).filter((mark) => !more || (whole ? marks.has(mark) : !works.some(([one]) => one === mark))));
+          const [, ended = now.at, pane = null] = works.at(-1) ?? [];
+          resident.notes.splice(resident.notes.indexOf(now), 1, ...(more ? [numbered({
+            outcome: now.outcome, at: whole ? ended : now.at, ...((whole ? pane : now.pane) && { pane: whole ? pane : now.pane }), ...(now.mixed && { mixed: true }), ...(now.counted && { counted: true }),
+            ...(more > 1 && { from: whole ? works[0][1] : seen.at, count: more }), ...(later.length && { with: later }), works,
+          })] : []));
+        }
+        if (!some) continue; // put away already
         done += 1;
-        if (!seen.counted) put += 1;
-        const now = resident.notes[i];
-        const more = (now.count ?? 1) - (seen.count ?? 1);
-        const later = (now.with ?? []).filter((other) => !seen.with?.includes(other));
-        if (!seen.counted) pairs.push(...both(seen.with, more ? [] : later).map((other) => pairOf(id, other)));
-        resident.notes.splice(i, 1, ...(more ? [numbered({
-          outcome: now.outcome, at: now.at, ...(now.pane && { pane: now.pane }), ...(more > 1 && { from: seen.at, count: more }), ...(later.length && { with: later }),
-        })] : []));
+        if (!seen.counted && (!gone.length || gone.some((mark) => !data.put?.includes(mark)))) put += 1;
+        data.put = both(data.put, gone).slice(-PUT);
       }
+      if (parted) resident.notes.sort((a, b) => a.at - b.at);
       if (put) happen(data, { type: 'note.cleared', n: put, pairs, at: time });
       sweep();
       return done;
@@ -442,10 +476,19 @@ export function createVillage(data = emptyVillage()) {
     adopt(theirs) {
       for (const key of Object.keys(data)) delete data[key];
       Object.assign(data, theirs);
+      complete();
     },
-    dogGivesBack() {
-      this.giveBack(data.taken?.notes ?? []);
-      delete data.taken;
+    // Makes changes that may have been made there already.
+    repeat(change) {
+      again = true;
+      try { change(); } finally { again = false; }
+    },
+    // list: the notes that were shown. The dog may have taken others meanwhile.
+    dogGivesBack(list = data.taken?.notes ?? []) {
+      this.giveBack(list);
+      const back = list.flatMap(([, notes]) => notes);
+      const left = (data.taken?.notes ?? []).map(([id, notes, ...who]) => [id, notes.filter((note) => !back.some((other) => isSame(note, other))), ...who]).filter(([, notes]) => notes.length);
+      if (left.length) data.taken.notes = left; else delete data.taken;
     },
     // What the dog took last: [{ id, name, look, n }], and whether that was today.
     taken(time = Date.now()) {
@@ -463,7 +506,8 @@ export function createVillage(data = emptyVillage()) {
     // The notes that are read when a chat is opened. pane: as for the press, undefined when a window was pressed.
     readBy(id, pane) {
       const opened = pane === undefined ? this.doorOf(id).pane : pane;
-      return who(id).notes.filter((note) => (note.pane ?? null) === opened || (pane === undefined && !note.pane));
+      // One about works of several chats is not read with the chat of one of them, unless it was pressed itself.
+      return who(id).notes.filter((note) => (note.pane ?? null) === opened ? pane !== undefined || !note.mixed || !spoiled(note.outcome) : pane === undefined && !note.pane && !(note.mixed && spoiled(note.outcome)));
     },
     // What is new since the last look at the board.
     news: (time = Date.now()) => ({

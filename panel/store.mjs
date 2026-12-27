@@ -8,18 +8,29 @@ const PARTS = ['town', 'notes', 'log'];
 const key = (part, i, revision) => `v2.${part}.${i}.${revision}`;
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// A large save can take many bridge messages even with a second between saves.
-function paced(storage) {
+const MOST_CALLS = 100; // in ten seconds. Orca allows 120 for all panels of a plugin together.
+const PAST = 60; // so many saves before a head are told in it
+
+// A large save can take many bridge messages even with a second between saves. What Orca turned away because there were too
+// many was not done, and is asked again a little later.
+export function paced(storage) {
+  if (storage.paced) return storage;
   const sent = [];
   async function call(method, ...args) {
-    if (sent.length === 120) {
+    if (sent.length === MOST_CALLS) {
       const delay = sent.shift() + 10000 - performance.now();
       if (delay > 0) await wait(Math.ceil(delay));
     }
     sent.push(performance.now());
-    return storage[method](...args);
+    for (let tries = 5; ; tries -= 1) {
+      try { return await storage[method](...args); } catch (error) {
+        if (error?.code !== 'rate_limited' || tries === 1) throw error;
+        await wait(2000 + Math.random() * 2000);
+      }
+    }
   }
   return {
+    paced: true,
     get: (key) => call('get', key),
     set: (key, value) => call('set', key, value),
     delete: (key) => call('delete', key),
@@ -75,12 +86,15 @@ function checksum(text) {
   return sum >>> 0;
 }
 
+// past: the heads this one goes on from, the newest first. Whoever saved one that is not among them was written over.
+const checkOf = ({ revision, pages, sums, past }) => checksum(JSON.stringify([revision, pages, sums, past]));
+
 function valid(head) {
   if (head?.version > 2) throw new Error(`village version ${head.version}`);
   return head?.version === 2 && Number.isSafeInteger(head.revision) &&
     PARTS.every((part) => Number.isInteger(head.sums?.[part]) && Array.isArray(head.pages?.[part]) && head.pages[part].length &&
       head.pages[part].every((n) => Number.isSafeInteger(n) && n > 0 && n <= head.revision)) &&
-    head.check === checksum(JSON.stringify([head.revision, head.pages, head.sums]));
+    head.check === checkOf(head);
 }
 
 const keys = (head) => PARTS.flatMap((part) => head.pages[part].map((n, i) => key(part, i, n)));
@@ -129,7 +143,8 @@ async function load(storage) {
 
 const RACED = new Error('another panel saved meanwhile');
 
-async function write(storage, last, parts, retired, jump, mine) {
+// before: called with the head just before it is written, for the reply may be lost.
+async function write(storage, last, parts, retired, jump, before) {
   const revision = Math.max(last.head?.revision ?? 0, last.failed ?? 0) + 1 + jump();
   const pages = {};
   const head = { version: 2, revision, pages: {}, sums: {} };
@@ -143,9 +158,10 @@ async function write(storage, last, parts, retired, jump, mine) {
     });
     head.sums[part] = pages[part] === last.pages?.[part] ? last.head.sums[part] : checksum(parts[part]);
   }
-  head.check = checksum(JSON.stringify([revision, head.pages, head.sums]));
+  head.past = last.head ? [last.head.check, ...(last.head.past ?? [])].slice(0, PAST) : [];
+  head.check = checkOf(head);
   // The head is ASCII. Orca counts eight bytes per number.
-  if (JSON.stringify(head).length > 49152 || keys(head).length * 8 + 256 > 49152) throw new Error('village head too large');
+  if (JSON.stringify(head).length > 49152 || (keys(head).length + PAST) * 8 + 256 > 49152) throw new Error('village head too large');
 
   async function put(name, value) {
     await storage.set(name, value);
@@ -157,19 +173,20 @@ async function write(storage, last, parts, retired, jump, mine) {
   for (const name of [...changed.map(([page]) => page), ...(last.backup ? keys(last.backup) : [])]) retired.add(name);
   for (const [name, text] of changed) await put(name, text);
   // The other one may take away pages this head shares, so this is asked again at the last moment.
-  const alone = async () => { if (last.head && !last.torn && !await isHead(storage, last.head)) throw RACED; };
+  const alone = async () => { if (!last.torn && !await isHead(storage, last.head)) throw RACED; };
   await alone();
   // On the first save the verified pages themselves are the only fallback.
   const backup = last.head ?? head;
   if (JSON.stringify(backup) !== JSON.stringify(last.backup)) await put(BACK, backup);
   await alone();
-  mine?.add(head.check); // before it is certain: the reply may be lost
+  before?.(head);
   await put(HEAD, head);
   return { head, backup, pages, parts };
 }
 
 // jump: a panel can be open in two places. Revisions that jump by chance keep one from writing into the pages of the other.
-export async function openStore(bridge, jump = () => Math.floor(Math.random() * 1e6)) {
+// rest: ms between two saves.
+export async function openStore(bridge, jump = () => Math.floor(Math.random() * 1e6), rest = () => 1000) {
   const storage = paced(bridge);
   const retired = new Set();
   let last = await load(storage);
@@ -182,7 +199,11 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
       data = migrate(saved);
       const parts = split(data);
       checkMigration(saved, join(parts));
-      last = await write(storage, last, parts, retired, jump);
+      try { last = await write(storage, last, parts, retired, jump); } catch (error) {
+        if (error !== RACED) throw error;
+        last = await load(storage); // another panel was first
+        data = last.data;
+      }
     }
   }
 
@@ -192,27 +213,32 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   let writing;
   const same = (a, b) => PARTS.every((part) => a[part] === b?.[part]);
   async function keep(job) {
-    job.parts = split(job.data); // as it is now, and not when it was asked for: another village may have been taken over since
-    for (let tries = job.merge ? 6 : 3; ; tries -= 1) {
+    // As it is now, and not when it was asked for: another village may have been taken over since.
+    let mark;
+    const take = () => { job.parts = split(job.data); mark = job.log?.mark(); };
+    const done = () => { if (last.head) job.log?.wrote(mark, last.head.check); job.log?.kept(mark); };
+    take();
+    for (let tries = job.log ? 6 : 3; ; tries -= 1) {
       try {
         // A failed call may have reached storage before its reply was lost.
         last ??= await load(storage);
-        if (!job.look && same(job.parts, last.parts) && mine.has(last.head?.check)) return;
+        if (!job.look && same(job.parts, last.parts) && mine.has(last.head?.check)) { done(); return; }
         // Another panel may have saved since. Go on from what is there now.
         if (last.head && !await isHead(storage, last.head)) last = await load(storage);
-        if (job.merge && last.head && !last.torn && !mine.has(last.head.check)) {
-          job.merge(structuredClone(last.data));
+        if (job.log && last.head && !last.torn && !mine.has(last.head.check)) {
+          job.log.adopt(structuredClone(last.data), [last.head.check, ...(last.head.past ?? [])]);
           mine.add(last.head.check);
-          job.parts = split(job.data);
+          take();
         }
-        if (same(job.parts, last.parts)) return;
-        next = performance.now() + 1000;
-        last = await write(storage, last, job.parts, retired, jump, mine);
-        if (!job.merge) return;
+        if (same(job.parts, last.parts)) { done(); return; }
+        next = performance.now() + rest();
+        last = await write(storage, last, job.parts, retired, jump, ({ check }) => { mine.add(check); job.log?.wrote(mark, check); });
+        if (!job.log) return;
         // One that asked just before this was written may write over it. Panels hear the same things at the same moment, so
         // each waits for a time of its own.
         await new Promise((done) => setTimeout(done, 80 + Math.random() * 200));
         if (!await isHead(storage, last.head)) throw RACED;
+        done();
         return;
       } catch (error) {
         if (error !== RACED || tries === 1) throw error;
@@ -248,17 +274,17 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
 
   return {
     data,
-    // merge(theirs): takes over the village another panel saved, into the same data. Without it the last one stays.
+    // log: takes over the village another panel saved, into the same data, see log.mjs. Without it the last one stays.
     // look: asks for that also when nothing changed here.
-    async save(data, { merge, look = false } = {}) {
+    async save(data, { log, look = false } = {}) {
       const parts = split(data);
       if (!look && !pending && !writing && same(parts, last?.parts)) return;
-      if (!pending && writing && (look || same(parts, writing.parts))) return writing.promise;
+      if (!pending && writing && same(parts, writing.parts)) return writing.promise;
       if (pending) {
-        Object.assign(pending, { data, merge, look: look || pending.look });
+        Object.assign(pending, { data, log, look: look || pending.look });
         return pending.promise;
       }
-      pending = { ...Promise.withResolvers(), data, parts, merge, look };
+      pending = { ...Promise.withResolvers(), data, parts, log, look };
       const { promise } = pending;
       if (!writing) drain();
       return promise;

@@ -261,7 +261,7 @@ export default (test) => {
     await Promise.all(waiting);
     assert.deepEqual(saved, [1, 501]); // the village as it is when it is written
     assert.ok(times[1] - times[0] >= 990);
-    assert.equal(storage.calls.length, 24);
+    assert.equal(storage.calls.length, 26);
     assert.equal((await read(storage)).cleared, 501);
   });
 

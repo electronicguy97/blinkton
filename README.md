@@ -59,7 +59,7 @@ A look stays as it is when `SOUL.md` changes. **Remake from SOUL**, on the bot's
 
 ## What it saves
 
-One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot), who asked whom how often and when they last did, daily counts for the last 14 days, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last change is kept beside it, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
+One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot, with a short mark for each work so it is counted once), who asked whom how often and when they last did, daily counts for the last 14 days, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last change is kept beside it, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
 
 Nothing leaves your computer. There is no network request, no account, no tracking and no model call.
 

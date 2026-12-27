@@ -235,4 +235,37 @@ export default (test, openPage) => {
     check(cleared === 6 && residents.every(({ notes }) => !notes.length), `치운 수가 ${cleared}, 남은 쪽지 ${residents.map(({ notes }) => notes.length)}`);
     return page;
   });
+
+  test('창턱이 넘쳐 합쳐진 여러 대화의 실패는 대화 하나를 열어도 남는다', () => {
+    const village = made(['A']);
+    for (let n = 1; n <= 21; n += 1) village.agent(work('A', n / 12, 'failed', `p${n}`));
+    const read = village.readBy('r1');
+    check(say(read) === 'failed1p21', `읽은 것이 ${say(read)}`);
+    const [both] = village.notes('r1');
+    check(both.count === 2 && village.readBy('r1', null).includes(both), '합쳐진 쪽지를 눌러도 치울 수 없습니다');
+  });
+
+  test('작업 폴더의 목록을 받지 못했거나 거기 없으면 대화를 열었다고 하지 않는다', async () => {
+    const { default: activate } = await import('../worker/worker.mjs');
+    for (const list of [null, { workspaces: [], truncated: true }, { workspaces: [{ id: '', path: '' }] }]) {
+      const asks = {};
+      activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async (method) => { if (method === 'workspace.list' && !list) throw new Error('no'); return method === 'workspace.list' ? list : null; } } }, async () => '{}');
+      check((await asks.open({ home: 'folder:1' })).chat === false, `${JSON.stringify(list)}인데 대화를 열었다고 합니다`);
+      if (list && !list.truncated) check((await asks.places()).whole === false, '빈 이름이 든 목록을 온전하다고 합니다');
+    }
+  });
+
+  for (const language of ['ko', 'en']) test(`찾는 이름이 없어도 기다림 줄이 가려지지 않고, 화단의 글이 낱말 가운데서 끊기지 않는다 (${language})`, async () => {
+    const page = await openPage('demo/index.html?bots=8', { width: 219, height: 600, still: true, language, before: seed({ beds: [{ colour: 'yellow', day: dayOf(Date.now(), 1), age: 1 }] }) });
+    await page.press('.find');
+    await page.evaluate(`{ const input = document.querySelector('.tools input'); input.value = 'zzz'; input.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('.page').scrollTop = 300; }`);
+    await sleep(80);
+    const gap = await page.evaluate(`document.querySelector('.is-second').getBoundingClientRect().top - document.querySelector('.tools').getBoundingClientRect().bottom`);
+    check(await page.evaluate(`!document.querySelector('.none').hidden`) && gap > -2 && gap < 6, `두 줄 사이가 ${gap}`);
+    await page.press('[data-spot="bed"]');
+    const sizes = await page.evaluate(`[...document.querySelectorAll('.plots small')].map((one) => getComputedStyle(one).fontSize)`);
+    check(sizes.length && sizes.every((size) => size === '12px'), `글 크기가 ${sizes}`);
+    await page.shot(`found-bed-${language}`);
+    return page;
+  });
 };
