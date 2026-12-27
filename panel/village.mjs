@@ -3,7 +3,9 @@
 // This finds out what is new and tells every new thing once as a fact. What the town makes of it is in rules.mjs.
 // Whatever only answers a question changes nothing in data, so a page may ask as often as it likes.
 import { pickAmong, traits } from './art/pick.mjs';
-import { dayOf, finished, happen, lotsOf, paperOf, shownOf } from './rules.mjs';
+import { isFlower, plant, plotsOf, put, take } from './garden.mjs';
+import { drop } from './guests.mjs';
+import { choicesOf, choose, dayOf, finished, happen, lotsOf, orderOf, paperOf, shownOf } from './rules.mjs';
 import { groupsOf, pairOf } from './teams.mjs';
 import { t } from './words.mjs';
 
@@ -108,6 +110,19 @@ export function createVillage(data = emptyVillage()) {
       const after = namesake(team);
       if (after && after !== kept.after) kept.after = after;
     }
+    tidy();
+  }
+  // A house that is gone gives back what stood there, and a guest beside it goes over to the square.
+  function tidy() {
+    const there = (place) => {
+      const [kind, id] = place.split(':');
+      if (kind === 'sill') return Boolean(who(id));
+      if (kind === 'home') return Boolean(who(id)) && !teamOf(who(id));
+      if (kind === 'team') return membersOf(id).length > 0;
+      return kind !== 'empty' || data.residents.every(({ away }) => away);
+    };
+    for (const place of Object.keys(data.things ?? {})) if (!there(place)) take(data, place);
+    for (const guest of data.guests?.here ?? []) if (!there(guest.at)) guest.at = 'square';
   }
 
   // Whom a bot talks to most in the team it got from its talk, or null.
@@ -211,6 +226,7 @@ export function createVillage(data = emptyVillage()) {
     if (data.residents.length) data.greet = true;
     data.visit = { lots: standing(), asks: askedOften() };
   }
+  const isMet = () => Object.keys(data.guests?.met ?? {}).length;
 
   return {
     data,
@@ -304,7 +320,7 @@ export function createVillage(data = emptyVillage()) {
       else delete who(id).nick;
     },
     dress(id, look) { if (who(id)) Object.assign(who(id), { look: { ...look }, chosen: true }); },
-    away(id, away) { who(id).away = away; },
+    away(id, away) { who(id).away = away; tidy(); },
     // By hand: a team, 'new', 'none' for on its own, or null to follow the talk again.
     join(id, team) {
       if (team) who(id).team = team === 'new' ? newTeam() : team;
@@ -350,7 +366,7 @@ export function createVillage(data = emptyVillage()) {
     // Everybody, with what they do now and the notes on their sill.
     people: () => data.residents.map((resident) => ({
       id: resident.id, name: shown(resident), given: resident.name ?? null, nick: resident.nick ?? null, look: resident.look,
-      team: teamOf(resident), autoName: resident.auto ? nameOfTeam(resident.auto) : null, why: whyThere(resident), chosen: resident.team ?? null, away: resident.away ?? false, linked: Boolean(resident.home), bot: resident.bot ?? false,
+      team: teamOf(resident), spot: resident.spot ?? null, autoName: resident.auto ? nameOfTeam(resident.auto) : null, why: whyThere(resident), chosen: resident.team ?? null, away: resident.away ?? false, linked: Boolean(resident.home), bot: resident.bot ?? false,
       ...doing(resident.home), notes: resident.notes,
       note: ['failed', 'stopped'].find((outcome) => resident.notes.some((note) => note.outcome === outcome)) ?? (resident.notes.length ? 'done' : null),
     })),
@@ -429,8 +445,45 @@ export function createVillage(data = emptyVillage()) {
       return who(id).notes.filter((note) => (note.pane ?? null) === opened || (pane === undefined && !note.pane));
     },
     // What is new since the last look at the board.
-    news: () => ({ lots: standing().filter((id) => !data.visit.lots.includes(id)), asks: Math.max(0, askedOften() - data.visit.asks) }),
-    boardSeen() { data.visit = { lots: standing(), asks: askedOften() }; },
+    news: () => ({
+      guests: Object.entries(data.guests?.met ?? {}).filter(([, { n }]) => n > (data.visit.guests ?? 0)).sort(([, a], [, b]) => b.n - a.n).map(([id, { at: place }]) => ({ id, at: place })),
+      flowers: (data.beds ?? []).filter((bed) => bed?.open && !bed.told).map(({ colour }) => colour),
+      lots: standing().filter((id) => !data.visit.lots.includes(id)), asks: Math.max(0, askedOften() - data.visit.asks),
+    }),
+    boardSeen() {
+      data.visit = { lots: standing(), asks: askedOften(), guests: isMet() };
+      for (const bed of data.beds ?? []) if (bed?.open) bed.told = true;
+    },
+    // The lots the owner can choose from, see rules.mjs, and the order they are built in.
+    choices: () => choicesOf(data),
+    order: () => orderOf(data),
+    choose(id) { choose(data, id); },
+    // Flowers, and what guests left: see garden.mjs. inHand: [colour or guest] that can be put somewhere, gifts also when they stand already.
+    plots: (time = Date.now()) => plotsOf(data, dayOf(time)),
+    plant(i, colour, time = Date.now()) { plant(data, i, colour, dayOf(time)); },
+    put(what, place, from, time = Date.now()) {
+      if ((isFlower(what) || data.guests?.met[what]?.gift) && put(data, what, place, from)) happen(data, { type: 'thing.placed', what, place, at: time });
+    },
+    take(place) { take(data, place); },
+    things: () => data.things ?? {},
+    inHand: () => ({ flowers: Object.entries(data.flowers ?? {}).filter(([, n]) => n > 0), gifts: Object.entries(data.guests?.met ?? {}).filter(([, { gift }]) => gift).sort(([, a], [, b]) => a.n - b.n).map(([id]) => id) }),
+    // Who rests at a place whenever it can. One bot for a place, and one place for a bot; null for anybody.
+    regular(place, id) {
+      for (const resident of data.residents) if (resident.spot === place) delete resident.spot;
+      if (id) who(id).spot = place;
+    },
+    // See guests.mjs. skies: the one now, and those since the last look.
+    drop(skies, time = Date.now()) {
+      const resting = data.residents.every(({ home, away }) => away || doing(home).status === 'rest');
+      for (const { id } of drop(data, { time, skies, open: standing(), resting })) happen(data, { type: 'guest.came', guest: id, at: time });
+    },
+    guests: () => data.guests ?? { here: [], met: {} },
+    lastDrop: () => data.guests?.checked,
+    guestSeen(id, time = Date.now()) {
+      const guest = data.guests.here.find((one) => one.id === id);
+      if (guest) guest.seen ??= time;
+    },
+    guestMet(id) { delete data.guests.met[id].new; },
     notes: (id) => who(id).notes,
     // Where a press on a window leads: the chat that waits or works, null when nobody told where it is, and at rest the one that ended last.
     doorOf(id) {

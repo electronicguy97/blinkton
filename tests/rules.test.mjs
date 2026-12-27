@@ -167,7 +167,7 @@ export default (test) => {
     const time = noon(5);
     const bot = (id, more = {}) => ({ id, status: 'rest', away: false, note: null, since: null, ...more });
     const places = [{ id: 'garden', seats: 1 }, { id: 'square', seats: 2 }];
-    const says = (people, where = places, hour = 'day') => [...seat(people, where, hour, time)].map(([id, { place, seat: n }]) => `${id} ${place}${n}`).join();
+    const says = (people, where = places, hour = 'day') => [...seat(people, where, hour, { time })].map(([id, { place, seat: n }]) => `${id} ${place}${n}`).join();
     check(says([]) === '', '봇이 없는데 누가 나와 있습니다');
     check(says([bot('new', { note: 'done', since: time - 29 * MIN }), bot('old', { note: 'failed', since: time - 31 * MIN }), bot('work', { status: 'work' }), bot('gone', { away: true })]) === 'old garden0', '나오면 안 되는 봇이 나오거나 쪽지가 나들이를 막습니다');
     check(says([bot('old'), bot('new', { since: time })]) === 'old garden0,new square0', '쪽지를 치워도 나오지 않습니다');

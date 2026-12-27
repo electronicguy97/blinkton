@@ -30,13 +30,13 @@ export function mail(ui) {
 
   return {
     className: 'list',
-    blocks({ people, talks, pairs, ties, told, troubles }) {
+    blocks({ people, talks, pairs, ties, beside, told, troubles }) {
       const by = new Map(people.map((bot) => [bot.id, bot]));
       const known = (id) => [by.get(id).name, by.get(id).look];
       const words = ['words', null, () => el('p', 'soft pad', t.words)];
       if (told && !pairs.length && !talks.length) return [['calm', null, () => calm('mail', t.calmMail, t.calmMailSub)], words];
       // Two of one team live in one house, and every work they did together and that was put away is a bulb on it.
-      const often = pairs.slice(0, MOST).map((one) => ({ ...one, house: Boolean(by.get(one.a).team) && by.get(one.a).team === by.get(one.b).team, bulbs: ties.find(({ a, b }) => a === one.a && b === one.b)?.count ?? 0 }));
+      const often = pairs.slice(0, MOST).map((one) => ({ ...one, house: Boolean(by.get(one.a).team) && by.get(one.a).team === by.get(one.b).team, bulbs: ties.find(({ a, b }) => a === one.a && b === one.b)?.count ?? 0, beside: beside.includes(`${one.a} ${one.b}`) }));
       return [
         // Could not look yet: the line on top says so, and nothing here claims to know.
         ...(told || !troubles.includes('lost') ? [['now', talks.length, () => title(t.nowHead, talks.length || undefined)]] : []),
@@ -48,7 +48,8 @@ export function mail(ui) {
             const bar = el('i');
             bar.style.width = `${one.asks / often[0].asks * 100}%`;
             const row = pair(by, one, one.asks, [bar]);
-            if (one.house) row.querySelector('span').append(el('small', '', [t.sameHouse, one.bulbs && t.bulbs(one.bulbs)].filter(Boolean).join(' · ')));
+            const more = [one.house && [t.sameHouse, one.bulbs && t.bulbs(one.bulbs)].filter(Boolean).join(' · '), one.beside && t.restTogether].filter(Boolean);
+            row.querySelector('span').append(...more.map((line) => el('small', '', line)));
             return row;
           }));
           return list;

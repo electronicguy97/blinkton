@@ -156,7 +156,7 @@ export default (test, openPage) => {
     made.letters(letters([['a', 'b', 3]], noon(5)), noon(5));
     check(made.paper(noon(5) + MIN) === null, '오늘 일이 오늘 신문에 있습니다');
     const first = made.paper(noon(6));
-    check(JSON.stringify(first) === JSON.stringify({ from: '2026-01-05', to: '2026-01-05', fresh: true, cleared: 0, taken: 0, built: [], pair: { a: 'r1', b: 'r2', asks: 3 }, worked: 1, knocked: 1 }), `첫 신문이 ${JSON.stringify(first)}`);
+    check(JSON.stringify(first) === JSON.stringify({ from: '2026-01-05', to: '2026-01-05', fresh: true, cleared: 0, taken: 0, built: [], guests: [], placed: null, pair: { a: 'r1', b: 'r2', asks: 3 }, worked: 1, knocked: 1 }), `첫 신문이 ${JSON.stringify(first)}`);
     made.paperRead(first);
     check(made.paper(noon(6)).fresh === false && made.paper(noon(6)).from === '2026-01-05', '읽은 신문을 다시 볼 수 없습니다');
     work('a', 6); work('b', 8);

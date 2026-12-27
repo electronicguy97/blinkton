@@ -1,5 +1,7 @@
 // Puts the parts together: a source reports to the village, the store keeps it, and the view draws it.
-import { createOutings } from './outings.mjs';
+import { PLACE_W, STEP } from './art/road.mjs';
+import { createOutings, sideBySide } from './outings.mjs';
+import { K } from './parts.mjs';
 import { lotsOf, shownOf } from './rules.mjs';
 import { pairOf } from './teams.mjs';
 import { createVillage } from './village.mjs';
@@ -17,6 +19,14 @@ export function hourOf(date = new Date(), fast = false) {
   const hour = date.getHours();
   if (hour >= 7 && hour < 17) return 'day';
   return (hour >= 5 && hour < 7) || (hour >= 17 && hour < 19) ? 'dusk' : 'night';
+}
+
+// The sky now, and every other one there was since a moment.
+export function skiesSince(from, to = Date.now(), fast = false) {
+  const step = (fast ? 1 : 30) * 60000;
+  const skies = [hourOf(new Date(to), fast)];
+  for (let time = Math.max(from ?? to, to - 48 * step); time < to; time += step) skies.push(hourOf(new Date(time), fast));
+  return [...new Set(skies)];
 }
 
 export async function startApp(root, source, storage) {
@@ -49,9 +59,12 @@ export async function startApp(root, source, storage) {
     const teams = [...lit()].filter(([pair, count]) => count > (ties.get(pair) ?? 0)).map(([pair]) => pair.split(' ').map((id) => teamOf.get(id))).filter(([a, b]) => a && a === b).map(([team]) => team);
     const join = (name, more) => [...new Set([...(just?.[name] ?? []), ...more])];
     just = { lots: join('lots', [...states()].filter(([id, is]) => is && !lots.get(id)).map(([id]) => id)), teams: join('teams', teams), bots: join('bots', read.map(([id]) => id)) };
+    if (just.lots.length) drop();
     show();
     return n;
   }
+  // An animal may drop by. Not before it is known who works: one of them comes when nobody does.
+  function drop() { if (asked) village.drop(skiesSince(village.lastDrop(), Date.now(), sky === 'fast')); }
   const changing = (change) => (...args) => { const result = change(...args); show(); return result; };
   const view = createView(root, {
     // The chat of a bot in Orca, or where this source cannot open it, its page. pane: where the work of a note was done,
@@ -74,6 +87,13 @@ export async function startApp(root, source, storage) {
     notesLeft() { back = null; just = null; draw(); },
     dogGivesBack: changing(() => village.dogGivesBack()),
     boardSeen: changing(village.boardSeen),
+    plant: changing(village.plant),
+    put: changing((...args) => { village.put(...args); drop(); }),
+    take: changing(village.take),
+    regular: changing(village.regular),
+    choose: changing(village.choose),
+    guestSeen: changing((id) => village.guestSeen(id)),
+    guestMet: changing(village.guestMet),
     greeted: changing(village.greeted),
     dress: changing(village.dress),
     async remake(id) {
@@ -113,11 +133,15 @@ export async function startApp(root, source, storage) {
     const people = village.people();
     const lots = lotsOf(village.data);
     // The newest place first, so somebody sits where something is new.
-    const out = outings(asked ? people : [], [...lots.filter(({ full }) => full).reverse().map(({ id }) => ({ id, seats: 1 })), { id: 'square', seats: 2 }], hour);
+    const per = Math.max(1, Math.floor((root.clientWidth / K - STEP) / PLACE_W)); // lots in a row
+    const places = [...lots.filter(({ full }) => full).map(({ id }, i) => ({ id, seats: 1, row: [Math.floor(i / per), i] })).reverse(), { id: 'square', seats: 2 }];
+    const ties = village.ties();
+    const out = outings(asked ? people : [], places, hour, { ties, first: just?.bots });
     return {
       hour, sky, first, lots, out, asked, just, back, news: village.news(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', lost && 'lost'].filter(Boolean),
-      people, teams: village.teams(), talks, told, ties: village.ties(), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
+      people, teams: village.teams(), talks, told, ties, beside: sideBySide(out, places, ties).map(([a, b]) => pairOf(a, b)), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
+      choices: village.choices(), order: village.order(), plots: village.plots(), things: village.things(), inHand: village.inHand(), guests: village.guests(),
     };
   }
   // Orca tells many things at once: they are drawn and saved together, as soon as all of them are told.
@@ -144,12 +168,12 @@ export async function startApp(root, source, storage) {
   report.lost = (is) => { if (lost !== is) { lost = is; draw(); } };
   // The minutes on the pages, a new hour and a new day, which begins when somebody sees it.
   const minute = () => {
-    if (root.clientWidth && !document.hidden) { village.tick(); village.collect(); }
+    if (root.clientWidth && !document.hidden) { village.tick(); village.collect(); drop(); }
     show();
   };
   minute();
   setInterval(minute, 60000);
   await source.start(report, village.homes(), village.unnamed());
   asked = true;
-  draw();
+  minute();
 }

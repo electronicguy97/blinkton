@@ -5,6 +5,8 @@ import { CUPS, GLASS } from '../art/icons.mjs';
 import { drawEmpty, EMPTY_H, EMPTY_W, NOTES } from '../art/notes.mjs';
 import { drawCovered, drawHouses, drawPavement, drawPlace, drawSteps, drawStones, LOW, PLACE_H, PLACE_W, SIGN, SPOTS, squareSpots, STEP, stepsAt, village as plot, way } from '../art/road.mjs';
 import { BIRD_H, BIRD_W, drawBird, drawSquare, PERCH, spots, SQUARE_H } from '../art/square.mjs';
+import { POT_H, POT_W } from '../art/flowers.mjs';
+import { GUESTS, KEEPSAKES, sizeOf } from '../art/guests.mjs';
 import { drawRopes, PATH, PLATE_H, ropeColour } from '../art/street.mjs';
 import { drawGround, HOURS, LOT_W } from '../art/town.mjs';
 import { BOT_H, BOT_W, DOG_H, DOG_W, drawAway, drawBot, drawDog } from '../art/villager.mjs';
@@ -14,6 +16,8 @@ import { CUP, LANTERNS, together } from '../rules.mjs';
 import { walk } from '../walk.mjs';
 import { language, t } from '../words.mjs';
 import { minutes } from './notes.mjs';
+import { guest, guestPicture } from './album.mjs';
+import { bed, chooser, placeName as nameOf, thingCard, thingName, thingPicture } from './garden.mjs';
 import { board, greeting, placeCard, taken } from './square.mjs';
 import { teamCard } from './team.mjs';
 
@@ -67,18 +71,23 @@ export function village(ui) {
   const outside = new Map(); // bot id to its picture on the road
   const signs = new Map(); // team id to the sign on its roof
   const places = new Map(); // lot id to the button over it
+  const things = new Map(); // place to the flower or the thing that stands there
+  const guests = new Map(); // an animal to its picture
+  const watching = new Map(); // an animal on the screen to the timer that says it was seen
   const letters = new Map(); // a letter on its way to its picture
   const land = el('div', 'land');
   const ground = el('div', 'ground');
   const roads = el('div', 'roads'); // the ways of the letters
   const squareBoard = button('spot', undefined, () => { const { news } = ui.state(); ui.open(board, news); ui.on.boardSeen(); });
   squareBoard.dataset.spot = 'board';
+  const squareBed = button('spot', undefined, () => ui.openCard(bed));
+  squareBed.dataset.spot = 'bed';
   const squareBox = button('spot', undefined, () => ui.go('mail'));
   squareBox.dataset.spot = 'box';
   const squareDog = button('spot', undefined, () => { ui.go('notes'); ui.open(taken); });
   squareDog.dataset.spot = 'dog';
   const bird = el('span', 'bird');
-  land.append(ground, squareBoard, squareBox, squareDog, bird, roads);
+  land.append(ground, squareBoard, squareBed, squareBox, squareDog, bird, roads);
   let tops = new Map(); // bot id to where its window was
   let watched = false; // whether somebody saw the last picture, with everybody where they belong
   let greeted = false;
@@ -87,6 +96,16 @@ export function village(ui) {
 
   // What nobody sees does not move.
   const sight = new IntersectionObserver((seen) => { for (const { target, isIntersecting } of seen) target.classList.toggle('is-far', !isIntersecting); }, { root: ui.main, rootMargin: '60px' });
+
+  // A guest that was on the screen for three seconds was seen, and may go on.
+  const eyes = new IntersectionObserver((seen) => {
+    for (const { target, isIntersecting } of seen) {
+      const id = target.dataset.guest;
+      clearTimeout(watching.get(id));
+      watching.delete(id);
+      if (isIntersecting) watching.set(id, setTimeout(() => { if (!document.hidden) ui.on.guestSeen(id); }, 3000));
+    }
+  }, { root: ui.main, threshold: 1 });
 
   // Who works, waits or talks under the lower edge: how many, and a way to the first one.
   const below = button('below', '', () => {
@@ -125,8 +144,8 @@ export function village(ui) {
     return { window, pane, plate, knock, where, note, cup, talks: false };
   }
 
-  // out: the place where the bot sits outside, if it does.
-  function updateHome(bot, place, talks, by, out) {
+  // out: the place where the bot sits outside, if it does. potted: whether a flower stands on its sill.
+  function updateHome(bot, place, talks, by, out, potted) {
     if (!homes.has(bot.id)) homes.set(bot.id, makeHome(bot.id));
     const home = homes.get(bot.id);
     at(home.window, place.x - 1, place.y - 1, WIN_W + 2, WIN_H + PLATE_H + 4);
@@ -156,7 +175,7 @@ export function village(ui) {
     const lit = bot.status === 'work' && bot.since ? minutes(bot.since) : 0;
     const cup = CUP.filter((from) => lit >= from).length;
     home.cup.hidden = !cup;
-    at(home.cup, place.x + 1, place.y + WIN_H - 10);
+    at(home.cup, place.x + (potted ? POT_W : 1), place.y + WIN_H - 10);
     if (cup) {
       if (changed(`cup ${bot.id}`, cup)) home.cup.replaceChildren(icon(CUPS[cup - 1]));
       home.cup.dataset.says = t.lit(t.span(lit));
@@ -229,11 +248,11 @@ export function village(ui) {
   }
 
   // One row of the land: its steps, and then what stands on it.
-  function drawRow(row, i, { hour, width, lit, grown, mail }) {
+  function drawRow(row, i, { hour, width, lit, grown, mail, plots }) {
     const own = (px, x, y, w, h) => at(paint(px, w, h), x, y);
     const parts = i ? [own(drawSteps(row, hour), stepsAt(row, width), 0, STEP, row.h - PATH)] : [];
     const pavement = () => own(drawPavement(width, hour), 0, row.h - PATH, width, PATH);
-    if (row.kind === 'square') parts.push(own(drawSquare(width, hour, { mail }), 0, 0, width, SQUARE_H));
+    if (row.kind === 'square') parts.push(own(drawSquare(width, hour, { mail, bed: plots }), 0, 0, width, SQUARE_H));
     if (row.kind === 'street') parts.push(own(drawHouses(row, width, hour, lit), 0, 0, width, row.h));
     if (row.kind === 'empty') parts.push(pavement(), own(drawEmpty(hour), 5, -1, EMPTY_W, EMPTY_H));
     if (row.kind === 'places') parts.push(pavement(), ...row.at.map((x, n) => {
@@ -246,7 +265,10 @@ export function village(ui) {
   const placeName = (id) => (id === 'square' ? t.square : t.places[id]);
   function updatePlace(lot, x, y) {
     if (!places.has(lot.id)) {
-      const node = button('place', undefined, () => ui.openCard(placeCard, lot.id));
+      const node = button('place', undefined, () => {
+        const { lots: now, choices } = ui.state();
+        if (choices.length && now.find(({ id }) => id === lot.id)?.next) ui.open(chooser); else ui.openCard(placeCard, lot.id);
+      });
       node.dataset.place = lot.id;
       places.set(lot.id, node);
     }
@@ -254,6 +276,63 @@ export function village(ui) {
     if (changed(`place ${lot.id}`, [Boolean(lot.covered), language])) node.replaceChildren(...(lot.covered ? [at(el('span', 'soon', t.tomorrow), ...SIGN)] : []));
     node.setAttribute('aria-label', [t.places[lot.id], lot.covered ? t.tomorrow : lot.next && t.toGo(lot.need - lot.done)].filter(Boolean).join(', '));
     return node;
+  }
+
+  // Where a thing and a guest stand at a place: { thing: x of its middle, guest: x of its left edge, foot, row }.
+  function standing(plan, place) {
+    const [kind, id] = place.split(':');
+    const foot = (row) => plan.rows[row].pave + PATH - LOW;
+    if (kind === 'sill') { const { x, y, row } = plan.homes.get(id); return { thing: x + (POT_W >> 1), sill: y + WIN_H, guest: x + 6, foot: foot(row), row }; }
+    if (kind === 'home' || kind === 'team') {
+      const row = plan.rows.findIndex(({ houses = [] }) => houses.some((house) => (kind === 'team' ? house.id === id : !house.id && house.members[0] === id)));
+      const house = plan.rows[row].houses.find((one) => (kind === 'team' ? one.id === id : !one.id && one.members[0] === id));
+      return { thing: house.x + house.w - 8, guest: house.x + house.w - 33, foot: foot(row), row };
+    }
+    if (kind === 'empty') return { thing: 48, guest: 58, foot: foot(1), row: 1 };
+    const row = plan.rows.findIndex(({ lots = [] }) => lots.some((lot) => lot.id === place));
+    if (row < 0) return null;
+    const x = plan.rows[row].at[plan.rows[row].lots.findIndex((lot) => lot.id === place)];
+    return { thing: x + SPOTS[place].thing + 5, guest: x + SPOTS[place].guest, foot: foot(row), row };
+  }
+  // Whatever stands somewhere: [[row, node]]. The flower of a bot that sits outside is in its hand.
+  function updateThings(plan, state) {
+    const { hour, out } = state;
+    const seen = (place) => { const [kind, id] = place.split(':'); return kind !== 'sill' || (plan.homes.has(id) && !out.has(id)); };
+    const all = Object.entries(state.things).filter(([place]) => seen(place) && standing(plan, place));
+    for (const [place, node] of things) if (!all.some(([other]) => other === place)) { node.remove(); things.delete(place); drawn.delete(`thing ${place}`); }
+    const nodes = all.map(([place, what]) => {
+      if (!things.has(place)) {
+        const node = button('thing', undefined, () => ui.openCard(...(SPOTS[place] ? [placeCard, place] : [thingCard, place])));
+        node.dataset.thing = place;
+        things.set(place, node);
+      }
+      const { thing, foot, sill = foot, row } = standing(plan, place);
+      const [w, h] = KEEPSAKES[what] ? sizeOf(KEEPSAKES[what]) : [POT_W, POT_H];
+      const node = at(things.get(place), thing - (w >> 1), sill - h, w, h);
+      if (changed(`thing ${place}`, [what, hour])) node.replaceChildren(thingPicture(what, hour));
+      node.classList.toggle('is-lit', what === 'bat' && hour !== 'day');
+      node.setAttribute('aria-label', `${thingName(what)}, ${nameOf(place, state)}`);
+      return [row, node];
+    });
+    for (const [id, node] of guests) if (!state.guests.here.some((one) => one.id === id)) { eyes.unobserve(node); clearTimeout(watching.get(id)); watching.delete(id); node.remove(); guests.delete(id); drawn.delete(`guest ${id}`); }
+    let onSquare = 0;
+    for (const { id, at: place } of state.guests.here) {
+      if (!guests.has(id)) {
+        const node = button('guest', undefined, () => { ui.on.guestSeen(id); ui.open(guest, id); });
+        node.dataset.guest = id;
+        guests.set(id, node);
+        eyes.observe(node);
+      }
+      const [w, h] = sizeOf(GUESTS[id]);
+      const there = standing(plan, place);
+      const { guest: x, foot, row } = there ?? { guest: squareSpots(plan.width).guests[onSquare], foot: plan.rows[0].pave + PATH - LOW + 1, row: 0 };
+      if (!there) onSquare += 1;
+      const node = at(guests.get(id), Math.max(0, x), foot - h, w, h);
+      if (changed(`guest ${id}`, hour)) node.replaceChildren(guestPicture(id, K, hour));
+      node.setAttribute('aria-label', `${t.guests[id]}, ${nameOf(place, state)}`);
+      nodes.push([row, node]);
+    }
+    return nodes;
   }
 
   // A bot that sits outside. Its window is the same button and says so, so this one is only for the pointer.
@@ -281,13 +360,14 @@ export function village(ui) {
       const node = at(outside.get(id), spot.x, spot.foot - BOT_H, BOT_W, BOT_H);
       node.title = bot.name;
       node.classList.toggle('is-dim', !fits(bot));
-      const rest = () => paint(drawBot(bot.look, state.hour, { pose: spot.sit ? 'sit' : 'stand' }), BOT_W, BOT_H);
-      if (changed(`out ${id}`, [bot.look, state.hour, spot.sit])) node.replaceChildren(rest());
+      const flower = state.things[`sill:${id}`] ?? null;
+      const rest = () => paint(drawBot(bot.look, state.hour, { pose: spot.sit ? 'sit' : 'stand', flower }), BOT_W, BOT_H);
+      if (changed(`out ${id}`, [bot.look, state.hour, spot.sit, flower])) node.replaceChildren(rest());
       // It walks only when somebody sees it leave its window.
       if (!isNew || !watched || behavior !== 'smooth') continue;
       const foot = [spot.x + BOT_W / 2, spot.foot];
       const road = way({ ...plan, homes: new Map([['home', plan.homes.get(id)], ['there', { x: foot[0] - 14, row: spot.row }]]) }, 'home', 'there');
-      node.replaceChildren(paint([0, 1].map((step) => drawBot(bot.look, state.hour, { pose: 'walk', step })), BOT_W, BOT_H, K, 2));
+      node.replaceChildren(paint([0, 1].map((step) => drawBot(bot.look, state.hour, { pose: 'walk', step, flower })), BOT_W, BOT_H, K, 2));
       node.classList.add('is-walking');
       walk(node, [...road.map(([x, y]) => [x, y + PATH - LOW - 1]), foot], { pace: 22, most: 9000 }, () => { node.classList.remove('is-walking'); node.replaceChildren(rest()); });
     }
@@ -307,14 +387,15 @@ export function village(ui) {
 
     const lit = new Map(teams.map(({ id }) => [id, together(state, id)]));
     const mail = talks.some(({ phase }) => phase !== 'wait');
+    const plots = state.plots.map((one) => one && (one.left ? ['bud', 'seed'][one.left - 1] : one.colour));
     plan.rows.forEach((row, i) => {
       if (!ground.children[i]) ground.append(el('div'));
       const node = at(ground.children[i], 0, row.y, width, row.h);
       const { y, pave, houses = [], ...from } = row;
-      if (!changed(`row ${i}`, [hour, width, from, houses.map(({ id, x }) => [x, lit.get(id) ?? 0]), row.kind === 'square' ? [mail, Math.max(0, Math.min(80, grown - LANTERNS))] : grown >= LANTERNS])) return;
+      if (!changed(`row ${i}`, [hour, width, from, houses.map(({ id, x }) => [x, lit.get(id) ?? 0]), row.kind === 'square' ? [mail, plots, Math.max(0, Math.min(80, grown - LANTERNS))] : grown >= LANTERNS])) return;
       node.className = `band is-${row.kind}`;
       node.style.background = row.kind === 'places' ? `${scene(hour).lawn} 0 0 / ${LOT_W * K}px ${PLACE_H * K}px repeat-x` : '';
-      node.replaceChildren(...drawRow(row, i, { hour, width, lit, grown, mail }));
+      node.replaceChildren(...drawRow(row, i, { hour, width, lit, grown, mail, plots }));
       if (i) return;
       node.style.background = `${scene(hour).sky} 0 0 / ${64 * K}px ${SKY * K}px repeat-x rgb(${HOURS[hour].sky[4]})`;
       if (hour !== 'day') node.prepend(drawStars(width, Math.max(0, Math.min(80, grown - LANTERNS))));
@@ -337,7 +418,7 @@ export function village(ui) {
 
     const focused = land.contains(document.activeElement) ? document.activeElement : null;
     const where = spots(width);
-    const something = state.news.lots.length || state.news.asks || state.paper?.fresh;
+    const something = state.news.guests.length || state.news.flowers.length || state.news.lots.length || state.news.asks || state.paper?.fresh;
     at(squareBoard, ...where.board).setAttribute('aria-label', something ? `${t.board}, ${t.boardNew}` : t.board);
     bird.hidden = !something;
     if (changed('bird', hour)) at(bird, ...PERCH, BIRD_W, BIRD_H).replaceChildren(paint(drawBird(hour), BIRD_W, BIRD_H));
@@ -345,14 +426,17 @@ export function village(ui) {
     at(squareDog, squareSpots(width).dog, plan.rows[0].pave + 4 - DOG_H, DOG_W, DOG_H).setAttribute('aria-label', t.dogHere);
     if (changed('dog', hour)) squareDog.replaceChildren(paint(drawDog(hour, { kind: 'notes' }), DOG_W, DOG_H));
     at(squareBox, ...where.box).setAttribute('aria-label', t.box);
+    at(squareBed, ...where.bed).setAttribute('aria-label', t.bed);
+    const standingThere = updateThings(plan, state);
     let before = bird;
     // In the order they are seen, so the keyboard goes down the road.
-    for (const row of plan.rows) for (const node of [
+    for (const [i, row] of plan.rows.entries()) for (const node of [
       ...(row.houses ?? []).flatMap((house) => {
         const team = teams.find(({ id }) => id === house.id);
-        return [...(team ? [updateSign(house, team)] : []), ...house.members.flatMap((id) => updateHome(by.get(id), plan.homes.get(id), talks, by, out.get(id)?.place))];
+        return [...(team ? [updateSign(house, team)] : []), ...house.members.flatMap((id) => updateHome(by.get(id), plan.homes.get(id), talks, by, out.get(id)?.place, state.things[`sill:${id}`]))];
       }),
       ...(row.lots ?? []).map((lot, n) => updatePlace(lot, row.at[n], row.y)),
+      ...standingThere.filter(([n]) => n === i).map(([, node]) => node),
     ]) {
       if (before.nextSibling !== node) before.after(node);
       before = node;
@@ -451,7 +535,11 @@ export function village(ui) {
       if (none) none.hidden = [...homes.values()].some(({ window }) => !window.classList.contains('is-dim'));
       lookBelow();
     },
-    leave() { below.hidden = true; watched = false; },
+    leave() {
+      below.hidden = true;
+      watched = false;
+      for (const timer of watching.values()) clearTimeout(timer);
+    },
     // Lights one way for a moment.
     show(way) {
       pointed = way;

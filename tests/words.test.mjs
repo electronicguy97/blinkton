@@ -9,7 +9,7 @@ const HANGUL = /[\u1100-\u11ff\u3130-\u318f\uac00-\ud7af]/;
 const isWords = (value) => typeof value === 'object';
 const flat = (words, before = '') => Object.entries(words).flatMap(([key, value]) => (isWords(value) ? flat(value, `${before}${key}.`) : [[before + key, value]]));
 // A sentence with something in every gap.
-const say = (value) => (typeof value === 'function' ? [1, 2, 12].map((n) => value(value.length && /date/.test(String(value)) ? new Date(2026, n - 1, 5) : n, 'X')) : [value]);
+const say = (value) => (typeof value === 'function' ? [1, 2, 12].map((n) => value(value.length && /^\(?date\)? =>.*date\./.test(String(value)) ? new Date(2026, n - 1, 5) : n, 'X')) : [value]);
 
 // Everything a person can see or hear on the page, with the names of bots left out.
 const SEEN = `(() => {
@@ -30,7 +30,7 @@ export default (test, openPage) => {
       check(typeof value === typeof Object.fromEntries(language === 'en' ? ko : en)[key], `${key}가 한쪽에서만 문장입니다`);
       for (const text of say(value)) {
         check(typeof text === 'string' && text.trim() && !/undefined|NaN|\[object/.test(text), `${language}.${key}가 "${text}"입니다`);
-        check(language === 'ko' ? HANGUL.test(text) || !text.replace(/X|\d|\s/g, '') : !HANGUL.test(text), `${language}.${key}에 다른 언어가 있습니다: ${text}`);
+        check(language === 'ko' ? HANGUL.test(text) || !text.replace(/X|\d|\s|\//g, '') : !HANGUL.test(text), `${language}.${key}에 다른 언어가 있습니다: ${text}`);
       }
     }
   });

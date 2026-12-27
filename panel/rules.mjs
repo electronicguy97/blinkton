@@ -2,12 +2,14 @@
 // feature adds a line here, and the pages only show what came of it.
 //   happen(data, fact), fact = { type, at, ... }. Every fact is told once; village.mjs sees to that.
 // No rule may give more for more work, compare bots, or take something away because nothing happened (tests/rules.test.mjs).
+import { bloom } from './garden.mjs';
 import { heard } from './teams.mjs';
 
 const DAYS = 14; // so many days are counted for the paper of the town
 export const CUP = [30, 60, 120]; // minutes a light is on until each cup
 
-// The lots, in the order they are built. at: how many notes put away until each step. The last one opens it.
+// The lots, in the order they are built unless the owner chooses. at: how many notes put away until each step. The last one
+// opens it.
 export const LOTS = [
   { id: 'garden', at: [1, 2, 3] },
   { id: 'tree', at: [5, 8] },
@@ -20,13 +22,19 @@ export const LOTS = [
   { id: 'gossip', at: [92], shop: true },
 ];
 export const LANTERNS = 100; // strings of lights over everything; from here every note adds a star
-const DONE = [...LOTS.map(({ id, at }) => [id, at.at(-1)]), ['lanterns', LANTERNS]]; // what is finished at how many notes
+const ENDS = LOTS.map(({ at }) => at.at(-1)); // how many notes finish the first lot, the second and so on, whichever they are
+
+// The order of the lots of a village. lots: those that stood or were chosen when the owner chose last.
+export const orderOf = ({ lots = [] }) => [...lots, ...LOTS.map(({ id }) => id).filter((id) => !lots.includes(id))];
+const doneOf = (order) => [...order.map((id, i) => [id, ENDS[i]]), ['lanterns', LANTERNS]]; // what is finished at how many notes
 
 // What the lots look like after n notes: step 0 is still empty, need/done count the fence of the next one, until it is whole.
-export function plan(n) {
+export function plan(n, order = orderOf({})) {
   let before = 0;
   let next = true;
-  return LOTS.map((lot) => {
+  return order.map((id, i) => {
+    const like = LOTS.find((lot) => lot.id === id);
+    const lot = { ...like, at: like.at.map((a) => ENDS[i] - like.at.at(-1) + a) };
     const step = lot.at.filter((a) => n >= a).length;
     const goal = lot.at.at(-1);
     const out = { ...lot, step, full: step === lot.at.length, next: false, need: 0, done: 0 };
@@ -40,8 +48,8 @@ export function plan(n) {
 }
 
 // What is built next and how many notes it still takes, or null when all of it stands.
-export function goalAt(n) {
-  const [id, at] = DONE.find(([, whole]) => n < whole) ?? [];
+export function goalAt(n, order = orderOf({})) {
+  const [id, at] = doneOf(order).find(([, whole]) => n < whole) ?? [];
   return id ? { id, left: at - n } : null;
 }
 
@@ -50,7 +58,7 @@ export const shownOf = ({ shown, cleared }) => shown ?? cleared;
 
 // The lots as the town shows them. covered: finished, and it opens on another day. Its fence counts every note put away.
 export function lotsOf(data) {
-  return plan(shownOf(data)).map((lot) => {
+  return plan(shownOf(data), orderOf(data)).map((lot) => {
     if (!lot.next) return lot;
     const done = Math.min(lot.need, data.cleared - lot.at.at(-1) + lot.need);
     return { ...lot, done, covered: done === lot.need };
@@ -58,7 +66,19 @@ export function lotsOf(data) {
 }
 
 // How many things get finished between so many notes and so many.
-export const finished = (from, to) => DONE.filter(([, whole]) => whole > from && whole <= to).length;
+export const finished = (from, to) => [...ENDS, LANTERNS].filter((whole) => whole > from && whole <= to).length;
+
+// The two lots the owner can choose from: the first ones that do not stand yet. None for the first lot of a village, which
+// is always the flower bed, and none when only one is left.
+export function choicesOf(data) {
+  const open = plan(shownOf(data), orderOf(data)).filter(({ full }) => full).map(({ id }) => id);
+  const left = LOTS.map(({ id }) => id).filter((id) => !open.includes(id)).slice(0, 2);
+  return open.length && left.length === 2 ? left : [];
+}
+// How many notes it takes belongs to the turn and not to the lot, so the owner can change it at any time.
+export function choose(data, id) {
+  if (choicesOf(data).includes(id)) data.lots = [...plan(shownOf(data), orderOf(data)).filter(({ full }) => full).map((lot) => lot.id), id];
+}
 
 // A day by the owner's clock, 'YYYY-MM-DD'. ago: so many days earlier.
 export function dayOf(time, ago = 0) {
@@ -70,7 +90,7 @@ export function dayOf(time, ago = 0) {
 const both = (...lists) => [...new Set(lists.flatMap((list) => list ?? []))];
 
 // The numbers of one day: works: { bot: { done, failed, stopped, unknown } }, asks: { pair: n }, cleared: n, taken: n of them by the dog,
-// knocked: [bot], built: [lot].
+// knocked: [bot], built: [lot], guests: [guest], placed: { what, place }: what was put somewhere last.
 function today(data, at) {
   const days = data.days ??= {};
   const numbers = days[dayOf(at)] ??= {};
@@ -83,7 +103,7 @@ const add = (numbers, name, n = 1) => { numbers[name] = (numbers[name] ?? 0) + n
 // sheet, so there is something to come back to. opened: the day of the last one.
 function grow(data, { at }) {
   const day = dayOf(at);
-  const [first, second] = DONE.filter(([, whole]) => shownOf(data) < whole);
+  const [first, second] = doneOf(orderOf(data)).filter(([, whole]) => shownOf(data) < whole);
   const opens = first && data.cleared >= first[1] && data.opened !== day;
   const [, whole] = (opens ? second : first) ?? [null, Infinity];
   const to = Math.min(data.cleared, whole - 1);
@@ -118,7 +138,12 @@ const RULES = {
   'day.began': [
     (data, { at }) => { data.paper ??= { to: dayOf(at, 1) }; }, // the first day there is is the first one the paper tells about
     (data, fact) => (shownOf(data) < data.cleared ? grow(data, fact) : []),
+    (data, { at }) => bloom(data, dayOf(at)),
   ],
+  // An animal dropped by.
+  'guest.came': [(data, { guest, at }) => { const day = today(data, at); day.guests = both(day.guests, [guest]); }],
+  // The owner put a flower, or what a guest left, somewhere.
+  'thing.placed': [(data, { what, place, at }) => { today(data, at).placed = { what, place }; }],
 };
 
 export function happen(data, fact) {
@@ -126,7 +151,7 @@ export function happen(data, fact) {
 }
 
 // The paper of the town: numbers of all days since the last one was read, up to yesterday. null before the first one.
-// { from, to: days, fresh: not read yet, cleared, taken, built: [lot], pair: { a, b, asks } | null, worked, knocked: how many bots }
+// { from, to: days, fresh: not read yet, cleared, taken, built: [lot], guests, placed, pair: { a, b, asks } | null, worked, knocked: how many bots }
 export function paperOf({ days: all = {}, paper }, time, lives) {
   const yesterday = dayOf(time, 1);
   if (!paper) return null;
@@ -141,6 +166,7 @@ export function paperOf({ days: all = {}, paper }, time, lives) {
   return {
     from, to, fresh: next.length > 0,
     cleared: told.reduce((sum, day) => sum + (day.cleared ?? 0), 0), taken: told.reduce((sum, day) => sum + (day.taken ?? 0), 0), built: both(...told.map(({ built }) => built)),
+    guests: both(...told.map(({ guests }) => guests)), placed: told.findLast(({ placed }) => placed)?.placed ?? null,
     pair: most ? { a: most[0].split(' ')[0], b: most[0].split(' ')[1], asks: most[1] } : null,
     worked: both(...told.map(({ works }) => Object.keys(works ?? {}))).length, knocked: both(...told.map(({ knocked }) => knocked)).length,
   };

@@ -1,12 +1,16 @@
 // What the square and the places lead to: the board with what is built next, the paper about the days before, and a card
 // for every place.
 import { PAPER } from '../art/icons.mjs';
+import { drawOutline, GUESTS, sizeOf } from '../art/guests.mjs';
 import { drawCovered, drawPlace, PLACE_H, PLACE_W } from '../art/road.mjs';
 import { drawLot, LOT_H, LOT_W } from '../art/town.mjs';
 import { DOG_H, DOG_W, drawDog } from '../art/villager.mjs';
 import { button, el, face, icon, paint, title, told, top } from '../parts.mjs';
+import { GUEST_IDS } from '../guests.mjs';
 import { LANTERNS, plan } from '../rules.mjs';
 import { t } from '../words.mjs';
+import { album, guest, guestPicture } from './album.mjs';
+import { bed, chooser, placeName, regularPick, thingName, thingPick, thingPicture, wholePlace } from './garden.mjs';
 import { goal } from './notes.mjs';
 
 const date = (day) => { const [year, month, n] = day.split('-').map(Number); return new Date(year, month - 1, n); };
@@ -29,7 +33,9 @@ function progress(lot) {
 // fresh: what was new when it was opened, see news in village.mjs.
 export function board(ui, fresh) {
   const lines = [
-    ...fresh.lots.map((id) => [id, () => told(paint(drawPlace(plan(LANTERNS).find((lot) => lot.id === id), 'day', false, 0), PLACE_W, PLACE_H, 1), t.places[id], t.opened, () => ui.go('village', `[data-place="${id}"]`))]),
+    ...fresh.guests.map(({ id, at }) => [`guest ${id}`, () => told(guestPicture(id), t.guests[id], (ui.state().guests.here.some((one) => one.id === id) ? t.guestHere : t.lastAt)(placeName(at, ui.state())), () => ui.open(guest, id))]),
+    ...fresh.flowers.map((colour, i) => [`flower ${i}`, () => told(thingPicture(colour), t.flowers[colour], t.bloomed, () => { ui.go('village'); ui.openCard(bed); })]),
+    ...fresh.lots.map((id) => [id, () => told(wholePlace(id, 1), t.places[id], t.opened, () => ui.go('village', `[data-place="${id}"]`))]),
     ...(fresh.asks ? [['asks', () => told(paint(drawDog('day', { kind: 'ask' }), DOG_W, DOG_H), t.lettersNew(fresh.asks), t.tabs.mail, () => ui.go('mail'))]] : []),
   ].slice(0, MOST);
 
@@ -40,6 +46,7 @@ export function board(ui, fresh) {
       says.prepend(el('h2', '', t.places[lot.id]));
       node.append(paint(lot.covered ? drawCovered(state.hour) : drawPlace(lot, state.hour, false, 0), PLACE_W, PLACE_H), says);
     } else node.append(el('p', '', state.grown < LANTERNS ? goal(state) : t.allBuilt));
+    if (state.choices.length) node.append(button('', `${t.chooseNext} ›`, () => ui.open(chooser)));
     if (hasNotes(state)) node.append(button('keep', t.goNotes, () => ui.go('notes')));
     return node;
   }
@@ -66,8 +73,18 @@ export function board(ui, fresh) {
         ...(lines.length ? [] : [['none', null, () => el('p', 'soft pad', t.boardNone)]]),
         ['gone', null, () => el('p', 'soft pad', t.boardGone)],
         ['works', null, () => title(t.works)],
-        ['next', [lot, cleared, grown, hour, hasNotes(state)], () => works(lot, state)],
+        ['next', [lot, cleared, grown, hour, hasNotes(state), state.choices], () => works(lot, state)],
         ['news', paper, () => newsRow(paper)],
+        ['album', Object.keys(state.guests.met).length, () => {
+          const n = Object.keys(state.guests.met).length;
+          const last = Object.keys(state.guests.met).find((id) => state.guests.met[id].n === n);
+          const row = button('row', undefined, () => ui.open(album));
+          row.dataset.open = 'album';
+          const what = el('span', 'what', t.album);
+          what.append(el('small', '', t.albumCount(n, GUEST_IDS.length)));
+          row.append(last ? guestPicture(last) : paint(drawOutline(GUEST_IDS[0]), ...sizeOf(GUESTS[GUEST_IDS[0]])), what, el('span', 'go', '›'));
+          return row;
+        }],
         ...(cleared ? [['cleared', cleared, () => el('p', 'soft pad', t.cleared(cleared))]] : []),
       ];
     },
@@ -83,6 +100,8 @@ export function placeCard(ui, id) {
     blocks(state) {
       const lot = find(state);
       const guests = state.people.filter((bot) => state.out.get(bot.id)?.place === id);
+      const regular = state.people.find(({ spot, away }) => spot === id && !away);
+      const thing = state.things[id];
       return [
         ['name', null, () => el('h2', '', t.places[id])],
         ...(lot.next ? [
@@ -93,6 +112,10 @@ export function placeCard(ui, id) {
           row.append(face(bot.look), el('span', 'what', bot.name), el('span', 'go', '›'));
           return row;
         }]) : [['nobody', null, () => el('p', 'soft', t.nobodyHere)]]),
+        ...(lot.full ? [
+          ...(regular || state.people.some(({ away }) => !away) ? [['regular', regular && [regular.name, regular.look], () => told(regular ? face(regular.look, 1) : el('span'), `${t.regular}: ${regular?.name ?? t.regularAuto}`, regular && t.regularSub, () => { ui.closeCard(); ui.open(regularPick, id); })]] : []),
+          ['thing', thing, () => told(thing ? thingPicture(thing) : el('span'), `${t.thing}: ${thing ? thingName(thing) : t.thingNone}`, null, () => { ui.closeCard(); ui.open(thingPick, id); })],
+        ] : []),
         ['close', null, () => button('wide', t.close, ui.closeCard)],
       ];
     },
@@ -131,7 +154,7 @@ export function greeting(ui, { n, places }) {
 
 // The paper: numbers only, and no sentence about nothing.
 export function news(ui) {
-  function page({ from, to, cleared, taken: dog, built, pair, worked, knocked }, by) {
+  function page({ from, to, cleared, taken: dog, built, pair, worked, knocked, guests, placed }, by, state) {
     const node = el('article', 'gazette');
     const lot = built.at(-1);
     const said = (id) => t.lots[id] ?? t.lanterns;
@@ -148,6 +171,8 @@ export function news(ui) {
       dog && t.newsDog(dog),
       pair && t.newsPair(pair.asks, `${by.get(pair.a).name} · ${by.get(pair.b).name}`),
       worked && knocked ? t.newsBoth(worked, knocked) : (worked && t.newsWorked(worked)) || (knocked && t.newsKnocked(knocked)),
+      guests.length && t.newsGuest(guests.map((id) => t.guests[id]).join(', ')),
+      placed && t.newsPlaced(thingName(placed.what), placeName(placed.place, state)),
     ];
     node.append(...lines.filter(Boolean).map((line) => el('p', '', line)));
     return node;
@@ -155,11 +180,12 @@ export function news(ui) {
   return {
     className: 'list',
     about: ({ paper }) => Boolean(paper),
-    blocks({ paper, people }) {
+    blocks(state) {
+      const { paper, people } = state;
       const by = new Map(people.map((bot) => [bot.id, bot]));
       return [
         ['top', null, () => top(t.board, ui.back)],
-        ['paper', [paper, paper.pair && [by.get(paper.pair.a).name, by.get(paper.pair.b).name]], () => page(paper, by)],
+        ['paper', [paper, paper.pair && [by.get(paper.pair.a).name, by.get(paper.pair.b).name]], () => page(paper, by, state)],
         ['foot', null, () => el('p', 'soft pad', t.newsFoot)],
       ];
     },

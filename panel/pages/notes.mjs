@@ -25,8 +25,8 @@ export function calm(kind, says, more) {
 }
 
 // What the town gets next.
-export function goal({ grown, cleared }) {
-  const next = goalAt(grown);
+export function goal({ grown, cleared, order }) {
+  const next = goalAt(grown, order);
   if (next && cleared - grown >= next.left) return t.opensNext;
   return next ? t.next(next.left, t.lots[next.id] ?? t.lanterns) : t.stars;
 }
@@ -128,7 +128,7 @@ export function notes(ui) {
         ...waits.map((bot) => [`wait ${bot.id}`, [bot.name, bot.look, bot.since && minutes(bot.since), door === bot.id], () => waitRow(bot)]),
         ...(done.length ? [
           ['finished', done.length, () => title(t.doneHead, done.length)],
-          ['goal', goal(state), () => button('goal', goal(state), () => ui.go('village', `[data-place="${goalAt(state.grown)?.id}"]`))],
+          ['goal', goal(state), () => button('goal', goal(state), () => ui.go('village', `[data-place="${goalAt(state.grown, state.order)?.id}"]`))],
         ] : []),
         ...done.map((bot) => [`done ${bot.id}`, [bot.name, bot.look, bot.linked, bot.notes, new Date().toDateString(), [...helped(bot)]], () => doneCard(bot, helped(bot))]),
         ...(count > 1 ? [['all', [all, count], () => {

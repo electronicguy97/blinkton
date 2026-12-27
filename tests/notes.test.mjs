@@ -232,7 +232,7 @@ export default (test, openPage) => {
     await page.press('[data-spot="board"]');
     await page.noSideScroll('게시판');
     await page.shot(`board-${width}`);
-    check(await page.evaluate(`document.querySelectorAll('.told').length`) === 1, '새로 생긴 것이 게시판에 없습니다');
+    check((await page.evaluate(`[...document.querySelectorAll('.told .what')].map((n) => n.firstChild.data).join()`)).includes(language === 'ko' ? '꽃밭' : 'Flower bed'), '새로 생긴 것이 게시판에 없습니다');
     await page.press('.back');
     check(await page.evaluate(`document.querySelector('.bird').hidden`), '게시판을 보았는데 새가 남아 있습니다');
     await page.press('[data-spot="dog"]');
@@ -247,11 +247,15 @@ export default (test, openPage) => {
     return page;
   });
 
-  test('새로 시작한 동네에는 첫날의 카드가 없고, 볼 것이 없으면 새도 강아지도 없다', async () => {
+  test('새로 시작한 동네에는 첫날의 카드도 강아지도 없고, 첫 손님만 소식에 있으며, 게시판을 보면 새가 떠난다', async () => {
     const page = await openPage('demo/index.html', { still: true });
-    check(await page.evaluate(`!document.querySelector('.card') && document.querySelector('.bird').hidden && document.querySelector('[data-spot="dog"]').hidden`), '새 동네에 알릴 것이 있습니다');
+    check(await page.evaluate(`!document.querySelector('.card') && !document.querySelector('.bird').hidden && document.querySelector('[data-spot="dog"]').hidden`), '새 동네의 처음이 틀립니다');
     await page.press('[data-spot="board"]');
-    check(!(await page.evaluate(`document.querySelector('.told')`)), '새것이 없는데 게시판에 있습니다');
+    check(await page.evaluate(`document.querySelectorAll('.told').length`) === 1, '첫 손님이 게시판에 없습니다');
+    await page.press('.back');
+    check(await page.evaluate(`document.querySelector('.bird').hidden`), '게시판을 보았는데 새가 있습니다');
+    await page.press('[data-spot="board"]');
+    check(!(await page.evaluate(`document.querySelector('.told')`)), '본 것이 또 새것입니다');
     return page;
   });
 

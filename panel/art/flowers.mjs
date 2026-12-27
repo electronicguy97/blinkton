@@ -17,6 +17,5 @@ export function plant(c, what, x, y, z = 12) {
   const { bloom, leaf } = FLOWERS[what]; const w = bloom[0].length >> 1; stamp(c, leaf, x - (leaf[0].length >> 1), y - 3, z); stamp(c, bloom, x - w, y - 3 - bloom.length, z + 1);
 }
 export function drawPot(colour, hour = 'day') { const c = outdoors(POT_W, POT_H, hour); stamp(c, POT, 2, POT_H - 4, 14); const { bloom } = FLOWERS[colour]; const top = POT_H - 5; stamp(c, ['..g..', 'g.g.g'], 3, top - 1, 12); stamp(c, bloom, 5 - (bloom[0].length >> 1), top - 1 - bloom.length, 13); return done(c, hour); }
-// Three of a colour, for the front of a place: 25x13 cells.
-export const PATCH_W = 25; export const PATCH_H = 13;
-export function drawPatch(colour, hour) { const c = outdoors(PATCH_W, PATCH_H, hour); plant(c, colour, 3, PATCH_H - 1); plant(c, colour, 21, PATCH_H - 1); plant(c, colour, 12, PATCH_H - 1, 14); return done(c, hour); }
+// One plant in its earth, to choose it or to see how far it is: [pixels, width, height].
+export function drawStage(what, hour = 'day') { const c = outdoors(13, 18, hour); c.rect(1, 15, 11, 3, 'dkwood', 0.2, { z: 9, edge: 0.4 }); if (what) plant(c, what, 6, 15); return [done(c, hour), 13, 18]; }
