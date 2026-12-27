@@ -354,7 +354,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         if (job.log && last.head && !mine.has(last.head.check)) {
           const { mended } = job.data;
           job.log.adopt(structuredClone(last.data), [last.head.check, ...last.head.past]);
-          if (mended) job.data.mended ??= mended;
+          if (mended && !(job.data.mended?.at > mended.at)) job.data.mended = mended; // the last one is told
           for (const check of [last.head.check, ...last.head.past]) mine.add(check);
           take();
         } else if (last.lost) take();

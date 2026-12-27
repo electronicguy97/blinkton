@@ -662,6 +662,23 @@ export default (test) => {
     }
   });
 
+  test('읽지 못했다는 새 알림을 다른 패널이 저장한 옛 알림이 덮지 않는다', async () => {
+    const [storage, a, b] = await two();
+    const old = { at: Date.now() - 30 * HOUR, how: 'all' };
+    b.village.data.mended = old;
+    b.village.agent(work('x', 1));
+    await b.save();
+    const whole = structuredClone(storage.values['v2.head']);
+    b.village.agent(work('x', 2));
+    await b.save();
+    const { revision } = storage.values['v2.head'];
+    for (const key of Object.keys(storage.values)) if (/^v2\.(town|notes|log)\./.test(key) && key.endsWith(`.${revision}`)) storage.values[key] = 'torn';
+    a.village.agent(work('y', 1));
+    await a.save();
+    assert.ok(storage.values['v2.head'].past.includes(whole.check)); // it went on from the one that is whole
+    for (const { mended } of [a.village.data, await read(storage)]) assert.deepEqual([mended.how, mended.at > old.at], ['some', true]);
+  });
+
   for (const [what, lists, more] of [['깨져도', 'torn'], ['없어져도', undefined], ['깨지고 0.1의 마을에서 다시 옮겨도', 'torn', true], ['없어지고 0.1의 마을에서 다시 옮겨도', undefined, true]]) test(`머리와 저장 목록이 모두 ${what} 옛 쪽을 지우거나 덮어쓰지 않는다`, async () => {
     const [storage, a] = await two();
     for (const n of [1, 2]) { a.village.agent(work('x', n, 'failed')); await a.save(); }

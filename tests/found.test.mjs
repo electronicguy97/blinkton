@@ -1,4 +1,5 @@
 // What two reviewers of 0.2 could break.
+import { breathe } from './clock.mjs';
 import { check, sleep } from './browser.mjs';
 import { CHOICES, pickAmong, traits } from '../panel/art/pick.mjs';
 import { FLOWER } from '../panel/guests.mjs';
@@ -376,6 +377,7 @@ export default (test, openPage) => {
     check(places.length > 200, `${places.length}곳만 봅니다`);
     const wrongs = [];
     for (const path of places) if (path[0] !== 'version') for (const wrong of [null, 5, -1.5, 'x', true, [], {}, [null], { a: null }]) {
+      await breathe();
       const saved = structuredClone(whole);
       saved.version = 1;
       path.slice(0, -1).reduce((at, name) => at[name], saved)[path.at(-1)] = wrong;
@@ -510,6 +512,7 @@ export default (test, openPage) => {
     const { drawHead, drawWindow } = await import('../panel/art/windows.mjs');
     const { draw } = await import('../panel/art/draw.mjs');
     for (const role of CHOICES.role) for (const whole of [{ ...pickAmong('A', traits('A'), []), role }]) for (const look of [{}, ...Object.keys(whole).map((part) => { const { [part]: _, ...rest } = whole; return rest; })]) {
+      await breathe();
       const [{ look: mended }] = createVillage({ version: 2, next: 2, seen: {}, cleared: 0, residents: [{ id: 'r1', home: 'A', name: 'A', look, notes: [] }] }).people();
       drawBot(mended, 'day'); drawHead(mended); draw(mended);
       for (const state of ['work', 'wait', 'rest']) drawWindow(mended, state, 0);
@@ -533,11 +536,12 @@ export default (test, openPage) => {
     let ways = 0;
     // The first work ends at T, the second one begins and ends after it. Of both the event comes, and a list may.
     for (const gap of [100, 3000, 15000]) for (const takes of [2400, 5000, 90000]) for (const [first, second] of [['failed', 'done'], ['done', 'failed'], ['failed', 'stopped'], ['stopped', 'failed']]) {
-      await new Promise(setImmediate); // others run beside this
+      await breathe();
       const [began, ended] = [T + gap, T + gap + takes];
       const event = (state, since, at, more) => ({ kind: 'agent', at, event: { home: 'A', key: 's', pane: state === 'done' ? more.pane : 'p1', state, since, at, ...more } });
       const list = (state, since, at) => ({ kind: 'roster', at, event: { key: 's', state, since, at: since ?? at } });
       for (const start of [true, false]) for (const next of [true, false]) for (const lists of [[], [1], [2], [3], [1, 3], [2, 3]]) for (const noTime of ['', 'first list', 'second list', 'first event', 'second event']) for (const late of [0, 500, gap + 60, 61000]) {
+        await breathe();
         const isMet = start || lists.includes(1); // before its result comes
         const isNext = next || lists.includes(2);
         // Only what nobody can know is left out. A result without a time, of an agent that was never heard of: it may be old.

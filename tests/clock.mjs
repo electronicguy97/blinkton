@@ -34,3 +34,11 @@ if (!isMainThread && workerData?.run) {
   await running;
   process.exit();
 }
+
+// For tests that only reckon, and for long: the pages of other tests wait for this process, and what they show goes away meanwhile.
+let since = 0;
+export async function breathe() {
+  if (performance.now() - since < 15) return;
+  await new Promise(setImmediate);
+  since = performance.now();
+}
