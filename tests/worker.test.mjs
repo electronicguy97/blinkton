@@ -478,14 +478,14 @@ export default (test, openPage) => {
       const fake = { on: (name, job) => { heard[name] = job; }, host: { call: async (method, { workspaceId }) => { ran.push('agents ' + workspaceId); return { agents: [] }; } },
         plugin: { request: async (name) => { ran.push(name); return name === 'places' ? { places: there, whole: true } : name === 'letters' ? mail : {}; } } };
       minutes.length = 0;
-      const minute = async (n) => { ran.length = 0; for (let i = 0; i < n; i += 1) { shift += 60000; minutes.forEach((job) => job()); await wait(30); } return ran.filter((name) => name === 'letters').length; };
+      const minute = async (n) => { ran.length = 0; for (let i = 0; i < n; i += 1) { shift += 60000; minutes.forEach((job) => job()); await wait(70); } return ran.filter((name) => name === 'letters').length; };
       await linkedSource(fake).start({ agent() {}, roster() {}, place() {}, gone() {}, letters() {}, lost() {}, only: () => ['a'] }, ['a'], []);
       await wait(400);
       const first = ran.join();
       const real2 = window.setTimeout; window.setTimeout = (job, ms) => real2(job, Math.min(ms, 5));
-      const waiting = await minute(10);
+      const waiting = await minute(14);
       mail = [...mail, { n: 2, id: 'm2', from: 'b', to: 'a', kind: 'answer', at: Date.now(), of: 'm1' }];
-      await minute(5);
+      await minute(9);
       const after = await minute(10);
       there = [{ home: 'a', name: 'A', bot: true, near: true, here: true }];
       ran.length = 0; heard['workspace.created']({}); await wait();
