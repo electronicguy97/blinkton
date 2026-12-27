@@ -247,11 +247,11 @@ export default (test, openPage) => {
 
   test('작업 폴더의 목록을 받지 못했거나 거기 없으면 대화를 열었다고 하지 않는다', async () => {
     const { default: activate } = await import('../worker/worker.mjs');
-    for (const list of [null, { workspaces: [], truncated: true }, { workspaces: [{ id: '', path: '' }] }]) {
+    for (const list of [null, { workspaces: [], truncated: true }, { workspaces: [{ id: '', path: '' }] }, { workspaces: [{ id: 'folder:1', path: ' ' }] }]) {
       const asks = {};
       activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async (method) => { if (method === 'workspace.list' && !list) throw new Error('no'); return method === 'workspace.list' ? list : null; } } }, async () => '{}');
       check((await asks.open({ home: 'folder:1' })).chat === false, `${JSON.stringify(list)}인데 대화를 열었다고 합니다`);
-      if (list && !list.truncated) check((await asks.places()).whole === false, '빈 이름이 든 목록을 온전하다고 합니다');
+      if (list?.workspaces[0]?.id === '') check((await asks.places()).whole === false, '빈 이름이 든 목록을 온전하다고 합니다');
     }
   });
 

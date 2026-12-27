@@ -1,7 +1,7 @@
 // One village open in several panels. Orca keeps a panel for each workspace, so this is how it is used.
 import assert from 'node:assert/strict';
 import { logged } from '../panel/log.mjs';
-import { openStore } from '../panel/store.mjs';
+import { openStore, paced } from '../panel/store.mjs';
 import { createVillage } from '../panel/village.mjs';
 
 const T = new Date(2026, 0, 5, 12).getTime();
@@ -16,8 +16,8 @@ function memory(slow = () => 0) {
   };
 }
 // As app.mjs saves.
-async function panel(storage) {
-  const store = await openStore(storage);
+async function panel(storage, rest) {
+  const store = await openStore(storage, undefined, rest);
   const village = logged(createVillage(store.data));
   return { village, save: (look = false) => store.save(village.data, { look, log: village }) };
 }
@@ -360,5 +360,145 @@ export default (test) => {
     await a.save(true);
     const { residents } = await read(storage);
     assert.deepEqual(residents.map(({ home, name, nick, left, notes }) => [home, name, nick, left, notes.length]).sort(), [[null, 'x', undefined, true, 1], ['w', 'w', 'r2', undefined, 0], ['y', 'y', undefined, undefined, 0], ['z', 'z', undefined, undefined, 0]].sort());
+  });
+
+  test('마지막 조회가 한도에 걸려도 그사이 다른 패널이 저장한 것을 덮지 않고, 마을은 늘 열린다', async () => {
+    const [storage] = await two();
+    const a = await panel(storage, () => 0);
+    let calls = 0;
+    let refuse = 0;
+    let looked = null;
+    const here = new Promise((done) => { looked = done; });
+    const bridge = paced({
+      ...storage,
+      async get(key) {
+        calls += 1;
+        if (key !== 'v2.head' || refuse === 0) return storage.get(key);
+        refuse -= 1;
+        if (refuse) throw Object.assign(new Error('too many panel requests'), { code: 'rate_limited' });
+        const head = await storage.get(key);
+        looked();
+        return head;
+      },
+      async set(key, value) {
+        calls += 1;
+        await storage.set(key, value);
+        if (key !== 'v2.previous') return;
+        while (calls < 96) await bridge.get('x'); // so the look before the head takes the last room this panel has
+        refuse = 3;
+      },
+    });
+    const b = await panel(bridge, () => 0);
+    b.village.plant(1, 'yellow', T);
+    await b.save(); // the next one writes both heads
+    b.village.agent(work('y', 2));
+    const saving = b.save();
+    await here;
+    a.village.call('r1', '하나');
+    await a.save();
+    a.village.plant(0, 'red', T);
+    await a.save();
+    await saving;
+    const { beds, residents: [x, y] } = await read(storage);
+    assert.deepEqual([beds[0]?.colour, x.nick, y.notes.length], ['red', '하나', 1]);
+  });
+
+  test('다른 패널의 늦은 머리가 가리키는 쪽을 지우지 않는다', async () => {
+    const [storage, a] = await two();
+    const [slow, gate] = gated(storage);
+    const b = await panel(slow);
+    b.village.plant(1, 'yellow', T);
+    const here = gate.on('set', 'v2.head');
+    const saving = b.save();
+    await here;
+    a.village.agent(work('x', 1, 'failed'));
+    await a.save();
+    a.village.plant(0, 'red', T);
+    await a.save();
+    a.village.call('r2', '둘째');
+    await a.save();
+    gate.go();
+    await saving;
+    await read(storage);
+    await a.save(true);
+    const { beds, residents: [x, y] } = await read(storage);
+    assert.deepEqual([beds[0]?.colour, beds[1]?.colour, x.notes.length, y.nick], ['red', 'yellow', 1, '둘째']);
+  });
+
+  test('두 저장본이 다 읽히지 않아도 열려 있는 패널이 온전히 다시 쓴다', async () => {
+    const [storage, a, b] = await two();
+    a.village.plant(0, 'red', T);
+    await a.save();
+    b.village.agent(work('y', 2, 'failed'));
+    for (const key of Object.keys(storage.values)) if (key.startsWith('v2.town.')) delete storage.values[key];
+    await assert.rejects(read(storage), /unreadable/);
+    await b.save(true);
+    await a.save(true);
+    const { beds, residents: [, y] } = await read(storage);
+    assert.deepEqual([beds[0]?.colour, y.notes.length], ['red', 1]);
+  });
+
+  test('닫힌 패널이 남긴 쪽은 다음에 연 패널이 지운다', async () => {
+    const storage = memory();
+    storage.keys = async () => Object.keys(storage.values);
+    const pages = () => Object.keys(storage.values).filter((key) => /\d$/.test(key)).length;
+    const store = async () => openStore(storage, undefined, () => 0, 20);
+    let one = await store();
+    for (const name of ['a', 'b', 'c']) { one.data.seen[name] = { done: true, at: T }; await one.save(one.data); }
+    storage.values['v2.log.0.1'] = 'left';
+    storage.values['letters.1'] = 'other';
+    one = await store();
+    await one.save(one.data, { look: true });
+    assert.equal(storage.values['v2.log.0.1'], 'left'); // another panel may be about to tell of it
+    await new Promise((done) => setTimeout(done, 200));
+    await one.save(one.data, { look: true });
+    assert.deepEqual([storage.values['v2.log.0.1'], storage.values['letters.1']], [undefined, 'other']);
+    assert.ok(pages() <= 7, `남은 쪽 ${pages()}`);
+    assert.equal(Object.keys((await read(storage)).seen).length, 3);
+  });
+
+  test('어떻게 끝났는지 모르고 치운 일이 실패였다고 알려지면 다시 세지 않고 돌려놓는다', async () => {
+    const end = T + 3 * HOUR;
+    const start = { ...work('x', 1), state: 'work', outcome: undefined };
+    const failed = { ...work('x', 1, 'failed'), at: end, since: end };
+    for (const first of ['a', 'b']) {
+      const [storage, a, b] = await two();
+      for (const { village } of [a, b]) village.agent(start);
+      a.village.roster('x', [{ key: 'x 1', state: 'done', since: end, at: end }]);
+      const seen = structuredClone(a.village.notes('r1'));
+      assert.equal(seen[0].outcome, null);
+      b.village.agent(failed);
+      if (first === 'b') await b.save();
+      a.village.clear('r1', seen, end);
+      await a.save();
+      await b.save();
+      await a.save(true);
+      const { residents, days, cleared } = await read(storage);
+      assert.deepEqual(residents[0].notes.map(({ outcome, pane }) => [outcome, pane]), [['failed', 'p1']], first);
+      assert.equal(Object.values(days).reduce((sum, { works }) => sum + (works?.r1?.failed ?? 0), 0), 1);
+      a.village.clear('r1', structuredClone(a.village.notes('r1')), end);
+      assert.equal(a.village.data.cleared, 1);
+      a.village.agent(failed);
+      assert.equal(a.village.notes('r1').length, 0);
+      assert.ok(cleared <= 1);
+    }
+  });
+
+  test('모르고 끝난 일이 실패였다고 알려질 때 집이 이미 지워졌거나 날이 바뀌었어도 고친다', async () => {
+    const [storage, a, b] = await two();
+    const end = new Date(2026, 0, 5, 23, 59, 59, 700).getTime();
+    for (const { village } of [a, b]) village.agent({ ...work('x', 1), state: 'work', outcome: undefined });
+    a.village.roster('x', [{ key: 'x 1', state: 'done', since: end, at: end }]);
+    b.village.agent({ ...work('x', 1, 'failed'), since: end, at: end + 1000 });
+    for (const { village } of [a, b]) village.gone('x');
+    await a.save();
+    await b.save();
+    await a.save(true);
+    a.village.collect(end + 4 * 86400000);
+    const [x] = a.village.data.residents.filter(({ left }) => left);
+    assert.deepEqual([x.home, x.notes.map(({ outcome, pane }) => [outcome, pane])], [null, [['failed', 'p1']]]);
+    assert.equal(a.village.data.residents.length, 2);
+    assert.deepEqual(Object.values(a.village.data.days).map(({ works }) => works?.r1).filter(Boolean).map(({ failed = 0, unknown = 0 }) => [failed, unknown]), [[1, 0]]);
+    assert.deepEqual((await read(storage)).residents.length, 2);
   });
 };

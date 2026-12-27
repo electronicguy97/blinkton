@@ -58,6 +58,6 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
       if (chat) { await run(openChat(chat, place.name)); return { chat: true }; }
     } catch { /* closed for good: its workspace is still there */ }
     await orca.host.call('workspace.open', { workspaceId: home });
-    return { chat: Boolean(place?.path) && !BOT_HOME.test(place.path) }; // the workspace of a project holds the chat itself
+    return { chat: Boolean(place?.path?.trim()) && !BOT_HOME.test(place.path) }; // the workspace of a project holds the chat itself
   });
 }

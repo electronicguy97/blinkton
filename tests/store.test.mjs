@@ -70,6 +70,7 @@ function memory(seed = {}, stop = 0, after = false) {
 }
 
 const read = async (storage) => (await openStore(storage)).data;
+const atOnce = (storage, jump = () => 0) => openAnywhere(storage, jump, undefined, 0); // takes pages away as soon as no head tells of them
 
 export default (test) => {
   for (const n of [0, 1, 40]) test(`0.1.0의 봇 ${n}개를 옮겨도 두 판 모두 다시 열린다`, async () => {
@@ -161,16 +162,16 @@ export default (test) => {
     };
     const before = change(1);
     const after = change(2);
-    await (await openStore(seed)).save(before);
+    await (await atOnce(seed)).save(before);
     const full = memory(seed.values);
-    await (await openStore(full)).save(after);
+    await (await atOnce(full)).save(after);
     const at = full.changes.indexOf('v2.head') + 1;
     assert.ok(at > 1 && at < full.changes.length);
     assert.deepEqual(await read(full), after);
     for (const key of full.changes.slice(at)) assert.ok(!(key in full.values));
     for (let i = 1; i <= full.changes.length; i += 1) for (const cut of [false, true]) {
       const storage = memory(seed.values, i, cut);
-      await assert.rejects((await openStore(storage)).save(after), /cut/);
+      await assert.rejects((await atOnce(storage)).save(after), /cut/);
       assert.deepEqual(await read(memory(storage.values)), i > at || (i === at && cut) ? after : before);
     }
     for (const key of ['v2.head', 'v2.notes.0.3']) {
@@ -178,16 +179,16 @@ export default (test) => {
       broken.values[key] = key === 'v2.head' ? { ...broken.values[key], check: -1 } : '[]';
       assert.deepEqual(await read(broken), before);
       broken.values['v2.previous'] = {};
-      await assert.rejects(openStore(broken), /unreadable/);
+      await assert.rejects(atOnce(broken), /unreadable/);
       assert.deepEqual(broken.changes, []);
     }
   });
 
   test('지우다 실패하면 다음 저장에서 남은 옛 쪽만 지운다', async () => {
     const storage = memory({ village: town(1) });
-    const one = await openStore(storage);
+    const one = await atOnce(storage);
     await one.save({ ...one.data, cleared: 1 });
-    const two = await openStore(storage);
+    const two = await atOnce(storage);
     const next = { ...two.data, cleared: 2 };
     const remove = storage.delete;
     storage.delete = () => { throw new Error('full'); };
@@ -333,10 +334,10 @@ export default (test) => {
 
   test('답을 잃거나 자리가 모자라 실패한 저장은 쓰지 않는 쪽을 남기지 않는다', async () => {
     const seed = memory({ village: town(2) });
-    await openStore(seed);
+    await atOnce(seed);
     await Promise.all([false, true].flatMap((after) => [1, 2, 3, 4, 5, 6].map(async (stop) => {
       const storage = memory(seed.values, stop, after);
-      const store = await openAnywhere(storage);
+      const store = await atOnce(storage, () => Math.floor(Math.random() * 1e6));
       store.data.cleared = 5;
       store.data.seen.extra = { done: true, at: 1 };
       await store.save(store.data).catch(() => {});

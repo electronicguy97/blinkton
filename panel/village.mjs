@@ -24,7 +24,7 @@ const spoiled = (outcome) => outcome === 'failed' || outcome === 'stopped';
 // Every work has a mark, the same in all panels, and a note tells which it is about: works = [[mark, at, pane]], the last ones
 // of many. So a note can be put away or given back where another panel made it out of other works.
 const WORKS = 40;
-const PUT = 400; // works that were put away and counted are kept in mind, so none counts twice
+const PUT = 400; // works that were put away and counted are kept in mind, so none counts twice: mark, or mark? when nobody knew how it ended
 function markOf(...words) {
   let sum = 2166136261;
   for (const char of words.join(' ')) sum = Math.imul(sum ^ char.codePointAt(0), 16777619);
@@ -51,6 +51,7 @@ export function createVillage(data = emptyVillage()) {
   const now = new Map(); // agent key to { home, state }: what runs at this moment, never saved
   let again = false; // whether changes are made once more in the village of another panel
   let asked = []; // what bots asked each other lately, never saved: [{ id, from, to, kind, at, answered }]
+  const isPut = (mark) => Boolean(data.put?.includes(mark) || data.put?.includes(`${mark}?`));
   const at = (home) => data.residents.find((resident) => resident.home === home);
   const who = (id) => data.residents.find((resident) => resident.id === id);
   const looksBeside = (resident) => data.residents.filter((other) => other !== resident).map(({ look }) => look);
@@ -231,15 +232,25 @@ export function createVillage(data = emptyVillage()) {
     const done = state === 'done';
     const mark = markOf(key, since ?? reported);
     const { notes } = at(home);
-    const unsure = done && outcome && outcome !== 'superseded' && (again || before?.done) && notes.find((note) => !note.outcome && !note.counted && marksOf(note).includes(mark));
-    if (unsure) { // a list told that it ended, and now it is known how
-      const left = without(unsure, new Set([mark]));
-      notes.splice(notes.indexOf(unsure), 1, ...(left ? [{ ...left, ...numbered({}) }] : []));
-      write(at(home), outcome, reported, pane, mark);
-      happen(data, { type: 'work.known', bot: at(home).id, outcome, at: reported });
+    const unsure = done && outcome && outcome !== 'superseded' && (again || before?.done) && notes.find((note) => !note.outcome && marksOf(note).includes(mark));
+    const unread = done && outcome && outcome !== 'superseded' && data.put?.includes(`${mark}?`);
+    if (unsure || unread) { // a list told that it ended, and now it is known how
+      const told = unsure?.works.find(([one]) => one === mark)[1];
+      if (unsure) {
+        const left = without(unsure, new Set([mark]));
+        notes.splice(notes.indexOf(unsure), 1, ...(left ? [{ ...left, ...numbered({}) }] : []));
+      }
+      if (unread) data.put = data.put.map((one) => (one === `${mark}?` ? mark : one));
+      if (!unread && !unsure.counted) write(at(home), outcome, reported, pane, mark);
+      else if (unsure || spoiled(outcome)) { // put away and counted already, but nobody has read what went wrong
+        notes.push(numbered({ outcome, at: reported, ...(pane && { pane }), counted: true, works: [[mark, reported, ...(pane ? [pane] : [])]] }));
+        notes.sort((a, b) => a.at - b.at);
+        while (notes.length > SILL) crowd(at(home));
+      }
+      happen(data, { type: 'work.known', bot: at(home).id, outcome, at: [told, reported, since].filter(Boolean) });
       return;
     }
-    if (again && (done ? data.put?.includes(mark) || notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
+    if (again && (done ? isPut(mark) || notes.some((note) => marksOf(note).includes(mark)) : before?.at > reported)) return; // the other panel heard it too
     const isNew = before
       ? !before.done || (since !== null && since > before.at + SLACK)
       : !listed && since !== null && reported - since < FRESH;
@@ -440,7 +451,7 @@ export function createVillage(data = emptyVillage()) {
         const marks = new Set(isWhole(seen) ? marksOf(seen) : []);
         const gone = []; // marks of works that are put away now
         let some = false;
-        for (const now of resident.notes.filter((note) => isSame(note, seen))) {
+        for (const now of resident.notes.filter((note) => isSame(note, seen) && (seen.outcome || !spoiled(note.outcome)))) { // not what is known since to have failed
           some = true;
           const whole = isWhole(now) && marks.size;
           const works = whole ? now.works.filter(([mark]) => !marks.has(mark)) : (now.works ?? []).slice(-Math.max(0, (now.count ?? 1) - (seen.count ?? 1)) || Infinity);
@@ -457,8 +468,9 @@ export function createVillage(data = emptyVillage()) {
         }
         if (!some) continue; // put away already
         done += 1;
-        if (!seen.counted && (!gone.length || gone.some((mark) => !data.put?.includes(mark)))) put += 1;
-        data.put = both(data.put, gone).slice(-PUT);
+        if (!seen.counted && (!gone.length || !gone.every(isPut))) put += 1;
+        const known = gone.map((mark) => (seen.outcome || data.put?.includes(mark) ? mark : `${mark}?`));
+        data.put = both(data.put?.filter((one) => !gone.includes(one.replace('?', ''))), known).slice(-PUT);
       }
       if (parted) resident.notes.sort((a, b) => a.at - b.at);
       if (put) happen(data, { type: 'note.cleared', n: put, pairs, at: time });
@@ -500,7 +512,12 @@ export function createVillage(data = emptyVillage()) {
       complete();
     },
     // Somebody who was removed while a work of it ended that nobody has read about. Then it is said once more that it is gone.
-    recall(person) { if (!at(person.home)) data.residents.push({ ...person, id: who(person.id) ? `r${data.next++}` : person.id, notes: [] }); },
+    recall(person) {
+      if (at(person.home)) return;
+      const one = who(person.id);
+      if (one?.left && one.name === person.name) { one.home = person.home; delete one.left; return; } // its window is still there
+      data.residents.push({ ...person, id: who(person.id) ? `r${data.next++}` : person.id, notes: [] });
+    },
     // Makes changes that may have been made there already.
     repeat(change) {
       again = true;
