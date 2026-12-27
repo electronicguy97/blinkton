@@ -61,7 +61,7 @@ export function createLetters(run, now = Date.now) {
     const unknown = rows.flatMap(({ from, to }) => [from, to]).filter((chat) => !homes.has(chat) && now() - (strangers.get(chat) ?? -Infinity) >= AGAIN);
     if (unknown.length) {
       for (const { orcaSessionId, worktreeId } of parse(await run(COMMANDS.agents)).agents) if (orcaSessionId && worktreeId) homes.set(orcaSessionId.toLowerCase(), worktreeId);
-      for (const chat of unknown) if (!homes.has(chat)) strangers.set(chat, now());
+      for (const chat of rows.flatMap(({ from, to }) => [from, to])) if (homes.has(chat)) strangers.delete(chat); else strangers.set(chat, now());
     }
     return rows.filter(({ from, to }) => homes.has(from) && homes.has(to))
       .map(({ n, id, from, to, kind, at, of }) => ({ n, id, from: homes.get(from), to: homes.get(to), kind, at, ...(kind === 'answer' && { of }) }));

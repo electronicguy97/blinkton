@@ -111,6 +111,14 @@ export default (test, openPage) => {
     check(orca.ran.filter((one) => one.startsWith('agent')).length === 1, '모르는 대화를 거듭 묻습니다');
     time += 10 * 60000;
     check((await letters()).length === 1, '빠졌던 대화를 다시 찾지 않습니다');
+    orca.ran.length = 0;
+    for (let minute = 0; minute < 20; minute += 1) { // a new chat that nobody knows in each of the first five minutes
+      if (minute < 5) all.messages.push(message(10 + minute, 'question', chat(`gone${minute}`), chat('b')));
+      time += 60000;
+      await letters();
+    }
+    const asks = orca.ran.filter((one) => one.startsWith('agent')).length;
+    check(asks <= 6, `모르는 대화 다섯 때문에 20분에 ${asks}번 묻습니다`);
   });
 
   test('답의 payload가 글이 아니라 객체여도 어느 부탁의 답인지 안다', async () => {

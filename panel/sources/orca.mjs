@@ -56,7 +56,7 @@ export function orcaSource(orca) {
         let later = false;
         try {
           ({ agents } = await orca.host.call('agents.list', { workspaceId: home }));
-        } catch (error) { later = LATER.includes(error.code); }
+        } catch (error) { later = LATER.includes(error?.code); }
         if (now !== home) return;
         now = null;
         if (later) { unsure.add(home); return; }
