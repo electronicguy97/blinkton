@@ -205,6 +205,22 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('화단 카드를 연 채 게시판을 누르면 카드가 닫히고, 카드가 떠 있으면 Tab이 카드 안에서 돈다', async () => {
+    const page = await openPage('demo/index.html', { width: 350, height: 760, still: true, before: sill({}) });
+    await page.press('[data-spot="bed"]');
+    check(await page.evaluate(`!!document.querySelector('.over section')`), '카드가 없습니다');
+    const inside = () => page.evaluate(`!!document.activeElement.closest('.over')`);
+    for (const more of [0, 8]) for (let i = 0; i < 14; i += 1) {
+      for (const type of ['keyDown', 'keyUp']) await page.cdp('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, modifiers: more });
+      check(await inside(), `Tab ${i + 1}번 뒤 초점이 카드 밖으로 나갑니다${more ? ' (뒤로)' : ''}`);
+    }
+    await page.evaluate(`document.querySelector('[data-spot="board"]').click()`);
+    check(await page.evaluate(`!document.querySelector('.over section') && !!document.querySelector('.back')`), '카드가 게시판 위에 남습니다');
+    await page.press('.back');
+    check(await page.evaluate(`!!document.querySelector('[data-spot="board"]') && document.activeElement !== document.body`), '돌아오지 않거나 초점을 잃습니다');
+    return page;
+  });
+
   test('봇 목록을 기다리는 동안에는 찾는 중이라고 하고, 목록이 비었을 때만 열어 보라고 한다', async () => {
     const page = await openPage('panel/index.html', { width: 219, still: true, before: LINKED('window.places = () => new Promise((done) => { window.answer = done; });') });
     await page.until('!!window.answer', '묻지 않습니다');

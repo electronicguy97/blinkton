@@ -67,6 +67,7 @@ export function createView(root, on) {
       target?.focus({ preventScroll: true });
     },
     open(create, ...about) {
+      ui.closeCard();
       top().scrolled = main.scrollTop;
       open.push(make(create, about));
       see(top());
@@ -164,8 +165,15 @@ export function createView(root, on) {
     }
   }
 
-  // Esc closes what lies on top: the card, or else the page that was opened last.
+  // Esc closes what lies on top: the card, or else the page that was opened last. Tab goes round in a card.
   root.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab' && card) {
+      const stops = [...card.node.querySelectorAll('button, input, textarea')].filter((node) => !node.disabled && node.offsetParent);
+      const end = event.shiftKey ? stops[0] : stops.at(-1);
+      if (card.node.contains(document.activeElement) && document.activeElement !== end && !(event.shiftKey && document.activeElement === card.node)) return;
+      event.preventDefault();
+      (event.shiftKey ? stops.at(-1) : stops[0])?.focus();
+    }
     if (event.key !== 'Escape') return;
     if (card) ui.closeCard(); else if (open.length > 1) ui.back();
   });
