@@ -84,4 +84,25 @@ export default (test, openPage) => {
     village.adopt({ version: 2, next: 1, seen: {}, cleared: 0, residents: [], visit: { lots: [], asks: 0 } }, []);
     check(told === 1, `${told}번 다시 합니다`);
   });
+
+  test('0.1에서 올린 날 강아지가 거둘 것이 없었으면 첫날 카드는 나중에도 뜨지 않고, 있었으면 그날 뜬다', () => {
+    const from = (age) => ({ version: 2, next: 2, seen: {}, cleared: 0, residents: [{ id: 'r1', home: 'a', name: 'a', notes: [{ outcome: 'done', at: T - age }] }] });
+    const none = createVillage(from(HOUR));
+    none.tick(T);
+    none.collect(T);
+    check(none.greeting() === null, '거둔 것이 없는데 인사합니다');
+    const later = createVillage(structuredClone(none.data));
+    later.tick(T + 21 * DAY);
+    later.collect(T + 21 * DAY);
+    check(!later.notes('r1').length && later.greeting() === null, '몇 주 뒤에 인사합니다');
+    // Saved by 0.2.0 with the card still to come.
+    const kept = createVillage({ ...from(HOUR), visit: { lots: [], asks: 0 }, greet: true });
+    kept.collect(T + 21 * DAY);
+    check(kept.greeting() === null, '0.2.0이 저장한 마을에서 몇 주 뒤에 인사합니다');
+    const some = createVillage(from(3 * DAY));
+    some.tick(T);
+    some.collect(T);
+    check(some.greeting()?.n === 1, '첫날에 인사하지 않습니다');
+    check(createVillage(structuredClone(some.data)).greeting()?.n === 1, '읽기 전에 다시 열면 인사가 사라집니다');
+  });
 };

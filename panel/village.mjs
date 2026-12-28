@@ -351,15 +351,16 @@ export function createVillage(data = emptyVillage()) {
       notes[i] = { ...rest, ...(mixed ? { mixed } : pane && { pane }), works };
     }
     settle();
+    // What there was at the last look at the board. Whoever comes from an earlier version is told once what is new here.
+    if (!data.visit) {
+      if (data.residents.length) data.greet = true;
+      data.visit = { lots: standing(), asks: askedOften() };
+    }
   }
-  complete();
   const askedOften = () => Object.values(data.pairs ?? {}).reduce((sum, { asks }) => sum + asks, 0);
   const standing = () => lotsOf(data).filter(({ full }) => full).map(({ id }) => id);
-  // What there was at the last look at the board. Whoever comes from an earlier version is told once what is new here.
-  if (!data.visit) {
-    if (data.residents.length) data.greet = true;
-    data.visit = { lots: standing(), asks: askedOften() };
-  }
+  if (data.visit && data.greet === true) delete data.greet; // that day is over
+  complete();
   const isMet = () => Object.keys(data.guests?.met ?? {}).length;
 
   return {
