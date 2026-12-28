@@ -61,6 +61,7 @@ export const emptyVillage = () => ({ version: 2, next: 1, residents: [], seen: {
 
 export function createVillage(data = emptyVillage()) {
   const now = new Map(); // agent key to { home, state }: what runs at this moment, never saved
+  const heard = new Set(); // homes that said what runs in them, never saved
   let again = false; // whether changes are made once more in the village of another panel
   let asked = []; // what bots asked each other lately, never saved: [{ id, from, to, kind, at, answered }]
   const isPut = (mark) => Boolean(data.put?.includes(mark) || data.put?.includes(`${mark}?`));
@@ -359,6 +360,13 @@ export function createVillage(data = emptyVillage()) {
       data.visit = { lots: standing(), asks: askedOften() };
     }
   }
+  // Whether there is no record of a bot for as long as days are counted, and none of it is only missing: it lives here for
+  // that long, rests, and said so. days: see fortnight.
+  function isQuiet({ id, home, came, notes }, days, time) {
+    const since = came ?? data.quiet;
+    const wrote = Object.entries(data.pairs ?? {}).some(([pair, { at: last }]) => pair.split(' ').includes(id) && dayOf(last) >= days[0].day);
+    return Boolean(since) && since < days[0].day && days.every(({ kind, knocked }) => !kind && !knocked) && !wrote && !notes.length && (!home || heard.has(home)) && doing(home).status === 'rest';
+  }
   const askedOften = () => Object.values(data.pairs ?? {}).reduce((sum, { asks }) => sum + asks, 0);
   const standing = () => lotsOf(data).filter(({ full }) => full).map(({ id }) => id);
   if (data.visit && data.greet === true) delete data.greet; // that day is over
@@ -385,12 +393,14 @@ export function createVillage(data = emptyVillage()) {
     // time: when this is heard, which can be long after.
     agent(event, listed = false, time = undefined) {
       if (!at(event.home)) moveIn(event.home);
+      heard.add(event.home);
       if (event.state === 'wait' && now.get(event.key)?.state !== 'wait') happen(data, { type: 'bot.waits', bot: at(event.home).id, at: event.since ?? event.at });
       now.set(event.key, { home: event.home, state: event.state, since: event.since, pane: event.pane ?? now.get(event.key)?.pane });
       finish(event, listed, time);
     },
     // Everything that runs in a home right now, in the same shape. Whatever is not in it has ended.
     roster(home, agents, time) {
+      heard.add(home);
       const before = new Map(now);
       const listed = new Set(agents.map(({ key }) => key));
       for (const [key, agent] of now) if (agent.home === home && !listed.has(key)) now.delete(key);
@@ -519,12 +529,15 @@ export function createVillage(data = emptyVillage()) {
     homes: () => data.residents.filter(({ home }) => home).map(({ home }) => home),
     looksBeside: (id) => looksBeside(who(id)),
     // Everybody, with what they do now, the notes on their sill and what is known of their last 14 days.
-    people: (time = Date.now()) => data.residents.map((resident) => ({
-      id: resident.id, name: shown(resident), given: resident.name ?? null, nick: resident.nick ?? null, look: resident.look,
-      team: teamOf(resident), spot: resident.spot ?? null, autoName: resident.auto ? nameOfTeam(resident.auto) : null, why: whyThere(resident), chosen: resident.team ?? null, away: resident.away ?? false, linked: Boolean(resident.home), bot: resident.bot ?? false, left: resident.left ?? false,
-      ...doing(resident.home), notes: resident.notes, days: fortnight(data, resident.id, time),
-      note: ['failed', 'stopped'].find((outcome) => resident.notes.some((note) => note.outcome === outcome)) ?? (resident.notes.length ? 'done' : null),
-    })),
+    people: (time = Date.now()) => data.residents.map((resident) => {
+      const days = fortnight(data, resident.id, time);
+      return {
+        id: resident.id, name: shown(resident), given: resident.name ?? null, nick: resident.nick ?? null, look: resident.look,
+        team: teamOf(resident), spot: resident.spot ?? null, autoName: resident.auto ? nameOfTeam(resident.auto) : null, why: whyThere(resident), chosen: resident.team ?? null, away: resident.away ?? false, linked: Boolean(resident.home), bot: resident.bot ?? false, left: resident.left ?? false,
+        ...doing(resident.home), notes: resident.notes, days, quiet: isQuiet(resident, days, time),
+        note: ['failed', 'stopped'].find((outcome) => resident.notes.some((note) => note.outcome === outcome)) ?? (resident.notes.length ? 'done' : null),
+      };
+    }),
     bots() { return this.people().filter(({ away }) => !away); },
     // A home was removed. Its window stays until its notes are read.
     gone(home) {

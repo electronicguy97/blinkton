@@ -11,18 +11,27 @@ import { botFace } from './team.mjs';
 export function setup(ui) {
   return {
     className: 'list',
-    blocks({ people, sky }) {
-      const bots = [...people].sort((a, b) => a.away - b.away);
+    blocks({ people, asked, told, sky }) {
+      // Until everybody said what they do, and the mail was read, nobody is called quiet.
+      const isQuiet = (bot) => asked && told && bot.quiet;
+      const here = people.filter(({ away }) => !away);
+      const faces = (name, bots) => (bots.length ? [[`faces ${name}`, bots.map(({ id, name, look, chosen, away }) => [id, name, look, chosen, away]), () => {
+        const list = el('div', 'faces');
+        list.dataset.faces = name;
+        list.append(...bots.map((bot) => botFace(bot, () => ui.open(botPage, bot.id))));
+        return list;
+      }]] : []);
+      const [busy, quiet, away] = [here.filter((bot) => !isQuiet(bot)), here.filter(isQuiet), people.filter((bot) => bot.away)];
       return [
         ['language', null, () => title(t.language)],
         ['speech', null, () => speechStrip(ui.on.speak)],
-        ['bots', bots.length, () => title(t.botsHead, bots.length || undefined)],
-        ['says', !bots.length, () => el('p', 'soft pad', bots.length ? t.botsSub : t.noBots)],
-        ['faces', bots.map(({ id, name, look, chosen, away }) => [id, name, look, chosen, away]), () => {
-          const list = el('div', 'faces');
-          list.append(...bots.map((bot) => botFace(bot, () => ui.open(botPage, bot.id))));
-          return list;
-        }],
+        ['bots', busy.length, () => title(t.botsHead, busy.length || undefined)],
+        ['says', !people.length, () => el('p', 'soft pad', people.length ? t.botsSub : t.noBots)],
+        ...faces('here', busy),
+        ...(quiet.length ? [['quiet', quiet.length, () => title(t.quietHead, quiet.length)], ['quietSub', null, () => el('p', 'soft pad', t.quietSub)]] : []),
+        ...faces('quiet', quiet),
+        ...(away.length ? [['away', away.length, () => title(t.awayHead, away.length)]] : []),
+        ...faces('away', away),
         ['more', null, () => title(t.moreHead)],
         ['sky', null, () => el('h3', 'label', t.sky)],
         ['skies', sky, () => choice([['now', t.skyNow], ['fast', t.skyFast]], sky, ui.on.sky)],
