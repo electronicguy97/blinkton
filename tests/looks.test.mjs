@@ -107,6 +107,55 @@ export default (test, openPage) => {
     check((await openStore(real)).data.residents.map(({ home }) => home).join() === 'a,b', '옛 마을을 잃습니다');
   });
 
+  for (const what of ['v2.town.', 'v2.notes.', 'v2.save.', 'village']) test(`${what} 칸이 몇 번 읽히지 않다가 어느 때 되살아나도 옛 마을과 새 봇이 모두 남는다`, async () => {
+    await Promise.all(Array.from({ length: 16 }, async (_, times) => {
+      const real = memory(what === 'village' ? { village: { version: 1, next: 2, seen: {}, cleared: 3, residents: [{ id: 'r1', home: 'a', name: 'a', notes: [] }] } } : {});
+      if (what !== 'village') {
+        const first = await opened(real);
+        first.village.place({ home: 'a', name: 'a', bot: true });
+        await first.save();
+        delete real.values['v2.head'];
+      }
+      const old = Object.keys(real.values);
+      let left = times;
+      const { village, save } = await opened({ ...real, get: async (key) => (old.includes(key) && key.startsWith(what) && left-- > 0 ? null : real.get(key)) });
+      village.place({ home: 'b', name: 'b', bot: true });
+      for (let i = 0; i < 8; i += 1) if (await save().then(() => true, () => false)) break;
+      const homes = (await openStore(real)).data.residents.map(({ home }) => home).sort().join();
+      check(homes === 'a,b', `${times}번 읽히지 않은 뒤 ${homes}`);
+    }));
+  });
+
+  test('쪽지가 깨진 저장본의 마을 칸이 뒤늦게 되살아나면 빈 마을로 가리지 않고 살려 연다', async () => {
+    await Promise.all(Array.from({ length: 16 }, async (_, times) => {
+      const real = memory();
+      const first = await opened(real);
+      first.village.place({ home: 'a', name: 'a', bot: true });
+      first.village.call('r1', '별명');
+      await first.save();
+      delete real.values['v2.head'];
+      const old = Object.keys(real.values);
+      for (const key of old) if (key.startsWith('v2.notes.')) real.values[key] = 'broken';
+      let left = times;
+      const { village, save } = await opened({ ...real, get: async (key) => (old.includes(key) && key.startsWith('v2.town.') && left-- > 0 ? null : real.get(key)) });
+      village.place({ home: 'b', name: 'b', bot: true });
+      for (let i = 0; i < 8; i += 1) if (await save().then(() => true, () => false)) break;
+      const { data } = await openStore(real);
+      const homes = data.residents.map(({ home, nick }) => `${home}${nick ?? ''}`).sort().join();
+      check(homes === 'a별명,b' && data.mended?.how === 'some' && old.every((key) => key in real.values), `${times}번 읽히지 않은 뒤 ${homes}, ${JSON.stringify(data.mended)}`);
+    }));
+  });
+
+  test('칸 하나가 null인 동안 저장소가 통째로 읽히지 않은 적이 있으면 기다린 시간을 처음부터 다시 센다', async () => {
+    const real = memory({ village: null });
+    let shut = false;
+    const { village, save } = await opened({ ...real, get: async (key) => (shut ? null : real.get(key)), keys: async () => (shut ? [] : real.keys()) }, 500);
+    village.place({ home: 'b', name: 'b', bot: true });
+    for (const closed of [false, true, false]) { shut = closed; check(await save().then(() => false, () => true) && !real.values['v2.head'], '장애가 낀 시간까지 셉니다'); }
+    await save();
+    check(real.values['v2.head'], '다시 센 뒤에도 저장되지 않습니다');
+  });
+
   test('팀의 이름이 __proto__나 constructor여도 공용 객체가 바뀌지 않는다', () => {
     const before = JSON.stringify(Object.getOwnPropertyNames(Object.prototype)) + Object.getOwnPropertyNames(Object);
     for (const team of ['__proto__', 'constructor', 'toString']) for (const field of ['team', 'auto']) for (const teams of [`"${team}": { "roof": 1 }, `, '']) {
@@ -130,12 +179,12 @@ export default (test, openPage) => {
     const at = Date.now() - 60000;
     const place = 'x"] y\\';
     const page = await openPage('demo/index.html?bots=2', { width: 219, still: true, ...seeded({ version: 1, next: 3, seen: {}, cleared: 9,
-      residents: [{ id: 'r1', home: 'home-0', name: '대장', notes: [{ n: 1, outcome: 'done is-failed', at }, { n: 2, outcome: 'constructor', at: at - 9e6 }] }, { id: 'r2', home: 'home-1', name: '별이', notes: [] }],
+      residents: [{ id: 'r1', home: 'home-0', name: '대장', notes: [{ n: 1, outcome: 'done is-failed', at }, { n: 2, outcome: 'constructor', at: at - 9e6 }, { n: 3, outcome: '', at: at - 18e6 }] }, { id: 'r2', home: 'home-1', name: '별이', notes: [] }],
       things: { [place]: 'bee' }, guests: { here: [], met: { bee: { n: 1, last: at, at: 'constructor', day: '2026-01-01', gift: true } } },
       taken: { at, notes: [['r9', [{ n: 9, outcome: 'done', at }], { id: 'r9', name: '떠난 봇' }], ['r8', [{ n: 8, outcome: 'done', at }], { id: 'r8', name: '이상한 봇', look: { seed: 'x', top: 7 } }]] } }) });
     await page.press('[data-tab="notes"]');
     const lines = await page.evaluate(`[...document.querySelectorAll('.line')].map((n) => n.className + ':' + n.firstChild.textContent).join()`);
-    check(lines === 'line is-done:끝남,line is-done:끝남', `쪽지가 ${lines}`);
+    check(lines === 'line is-unknown:끝남,line is-done:끝남,line is-done:끝남', `쪽지가 ${lines}`);
     await page.evaluate(`document.querySelector('.page').scrollTop = 1e6; [...document.querySelectorAll('.page button')].find((b) => /강아지/.test(b.textContent)).click()`);
     check((await page.text('.page')).includes('떠난 봇') && (await page.text('.page')).includes('이상한 봇'), `거둔 쪽지가 열리지 않습니다: ${await page.text('.page')}`);
     await page.press('[data-tab="village"]');

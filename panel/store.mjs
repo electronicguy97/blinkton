@@ -220,9 +220,10 @@ async function load(storage, tries = 3) {
 const isOld = (saved) => typeof saved === 'object' && !Array.isArray(saved) && Object.keys(saved).length > 0;
 const RACED = new Error('another panel saved meanwhile');
 const OVER = new Error('another panel was written over');
+const PARTLY = new Error('a part of the village can be read again');
 
 // What stands under these names, though no village was found. Orca answers null both when it cannot read its file and when null
-// was saved. Out: { found, nulls: whether the rest was null three times, while the page written just now could be read before and after }
+// was saved. It reads one file as a whole at every call, so when that page can be read the rest was read as well. Out: { found, nulls: whether the rest was null three times, while the page written just now could be read before and after }
 async function look(storage, names, witness) {
   const found = new Map();
   const left = () => names.filter((name) => !found.has(name));
@@ -385,6 +386,8 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
     take();
     let began;
     let from;
+    const since = nulls;
+    nulls = null; // a save that fails for another reason begins the wait anew
     for (let tries = job.log ? 6 : 3; ; tries -= 1) {
       try {
         // A failed call may have reached storage before its reply was lost.
@@ -415,8 +418,12 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
             // What is there and has no value could not be read, or nothing is all that was saved. What is broken has one.
             const seen = await look(storage, there, key('town', 0, pages.town[0]));
             if (seen.found.size < there.length) {
-              nulls = seen.nulls ? nulls ?? performance.now() : null;
+              if (seen.nulls) nulls = since ?? performance.now();
               if (nulls === null || performance.now() - nulls < empty) throw new Error('storage could not be read');
+            }
+            // What the last look at the village missed can be read again: then that village opens, and none is written before it.
+            for (const one of [...(last.lost ?? []), ...[...seen.found].filter(([name]) => isSave(name)).map(([, list]) => list)]) {
+              if (valid(one) && await readPart(storage, one, 'town')) throw await read(storage, one) ? RACED : PARTLY;
             }
             const saved = seen.found.get('village');
             if (saved != null && isOld(saved)) throw Object.assign(new Error('there was a village'), { saved });
@@ -442,6 +449,17 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
           if (!isWhole(error.saved, older)) tell(older, 'some', []);
           unsure = false;
           job.log.adopt(older, []);
+          last = null;
+          take();
+          continue;
+        }
+        if (error === PARTLY && job.log && tries > 1) { // as when a panel opens: what is left of it, and the changes made here
+          const found = await load(storage);
+          if (found.data && !found.head) {
+            job.log.adopt(structuredClone(found.data), []);
+            tell(job.data, 'some', found.lost);
+            unsure = false;
+          }
           last = null;
           take();
           continue;
