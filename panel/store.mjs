@@ -379,9 +379,9 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
           for (const check of [last.head.check, ...last.head.past]) mine.add(check);
           take();
         } else if (last.lost) take();
+        if (last.head) unsure = false; // the village of 0.1 is in this one, and older
         const isThere = JSON.stringify(last.at) === JSON.stringify(last.head);
         if (isThere && same(job.parts, last.parts)) { done(); return; }
-        if (last.head) unsure = false; // the village of 0.1 is in this one, and older
         next = performance.now() + rest();
         began = Date.now();
         from = last.head;
@@ -391,6 +391,10 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
             const names = await storage.keys();
             if (!names.length) throw new Error('storage could not be read');
             if (names.some(isSave) && !last.lost) throw RACED; // there was a village of 0.2, and nobody looked at that save yet
+            // What is there and has no value could not be read. What is broken has one.
+            for (const name of new Set([...names.filter(isSave), ...(last.lost ?? []).flatMap(keys).filter((name) => names.includes(name))])) {
+              if (await getHead(storage, name) == null) throw new Error('storage could not be read');
+            }
             let saved = null;
             for (let tries = 3; tries && saved == null && names.includes('village'); tries -= 1) {
               if (tries < 3) await wait(1000);
