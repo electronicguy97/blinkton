@@ -118,6 +118,51 @@ export default (test) => {
     assert.deepEqual([days(data, 'garden', 1, 101), days(data, 'tree', 2, 101)], [2, 2]);
   });
 
+  test('시계가 뒤로 간 사이 내보내거나 두지 않기로 해도 쌓은 날수는 돌아오고, 자리를 비운 사이 늘지 않는다', () => {
+    for (const [last, back] of [[30, -1], [30, 25], [10, 5]]) for (const how of ['away', 'none']) {
+      const data = town(1, { 1: 'pond' });
+      for (const n of [1, last, back]) look(data, n);
+      if (how === 'away') data.residents[0].away = true; else pick(data, 'pond', 'none', back);
+      look(data, back);
+      look(data, last);
+      assert.equal(days(data, 'pond', 1, last), last, `${last}일, ${back}일로, ${how}`);
+      look(data, last + 5);
+      if (how === 'away') data.residents[0].away = false; else pick(data, 'pond', 1, last + 5);
+      look(data, last + 5);
+      assert.equal(days(data, 'pond', 1, last + 5), last + 1);
+    }
+    const data = town(1, { 1: 'pond' }); // it was away, and in only while the clock was behind
+    for (const [away, n] of [[false, 1], [false, 10], [true, 10], [true, 20], [false, 15], [true, 14], [true, 20]]) { data.residents[0].away = away; look(data, n); }
+    assert.equal(days(data, 'pond', 1, 20), 10);
+  });
+
+  test('앞선 시계 때 정한 것은 날마다 열며 그날이 와도 날수가 뛰거나 멈추지 않는다', () => {
+    const data = town(2);
+    look(data, 20, GARDEN);
+    for (let n = 1; n <= 25; n += 1) { look(data, n, GARDEN); assert.equal(days(data, 'garden', 1, n), n); }
+    const none = town(1, { 1: 'pond' });
+    look(none, 1);
+    look(none, 30);
+    pick(none, 'pond', 'none', 30);
+    look(none, 1);
+    pick(none, 'pond', 1, 1);
+    look(none, 3);
+    pick(none, 'pond', 'none', 3);
+    for (let n = 3; n <= 33; n += 1) { look(none, n); assert.equal(days(none, 'pond', 1, n), 3, `${n}일`); }
+  });
+
+  test('나중에 저절로 정하기로 돌린 것도 늦게 알려진 옛 선택이 덮지 않고, 어긋난 저장에도 날수가 0보다 작지 않다', () => {
+    const data = town(3, { 1: 'pond' });
+    look(data, 1);
+    look(data, 3);
+    pick(data, 'pond', 'auto', 3);
+    assert.equal(pick(data, 'pond', 2, 2), false);
+    const odd = town(1, { 1: 'pond' });
+    odd.stays = [{ place: 'pond', id: 'r1', days: 1, till: D(10), run: 99, told: 0 }];
+    look(odd, 1);
+    assert.equal(days(odd, 'pond', 1, 1), 1);
+  });
+
   test('시계가 앞섰을 때 멈춘 날수는 돌아온 날에 맞고, 새 단골도 바로 다시 생긴다', () => {
     const data = town(1, { 1: 'pond' });
     look(data, 1);

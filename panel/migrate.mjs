@@ -78,8 +78,8 @@ const VILLAGE = fields({
   mended: only((value) => record(value) && number(value.at)),
   // See stays.mjs.
   holds: listOf((one) => record(one) && text(one.place) && (one.by === 'none' ? one.id === null : ['auto', 'hand'].includes(one.by) && text(one.id)) && maybe(isDay)(one.from) && maybe(isDay)(one.at)),
-  stays: listOf((one) => record(one) && text(one.place) && text(one.id) && whole(one.days) && maybe(isDay)(one.till) && whole(one.told) && maybe(whole)(one.run) && maybe((back) => record(back) && isDay(back.from) && whole(back.days))(one.back)),
-  dealt: only(isDay), asOf: only(isDay), ahead: only(isDay), quiet: only(isDay),
+  stays: listOf((one) => record(one) && text(one.place) && text(one.id) && whole(one.days) && maybe(isDay)(one.till) && whole(one.told) && maybe(whole)(one.run) && maybe((back) => record(back) && isDay(back.from) && whole(back.days) && maybe(isDay)(back.to))(one.back)),
+  dealt: only(isDay), asOf: only(isDay), ahead: only(isDay), behind: only(isDay), quiet: only(isDay),
 });
 
 // What has a wrong type is left out or begins anew, and all the rest stays. A newer version is not touched.
