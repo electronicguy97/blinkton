@@ -343,8 +343,11 @@ export function createVillage(data = emptyVillage()) {
     for (const { id, notes } of data.residents) for (const [i, note] of notes.entries()) {
       if (note.works) continue;
       const one = note.n ? note : numbered(note);
-      const works = Array.from({ length: Math.min(one.count ?? 1, WORKS) }, (_, k) => [markOf(id, one.n, one.at, one.outcome, k), k ? one.at : one.from ?? one.at, ...(one.pane ? [one.pane] : [])]);
-      notes[i] = { ...one, works };
+      const all = Math.min(one.count ?? 1, WORKS);
+      const mixed = all > 1 && one.pane && spoiled(one.outcome); // 0.1 kept only the chat of the last one, and others may have failed too
+      const works = Array.from({ length: all }, (_, k) => [markOf(id, one.n, one.at, one.outcome, k), k ? one.at : one.from ?? one.at, ...(one.pane && (!mixed || k === all - 1) ? [one.pane] : [])]);
+      const { pane, ...rest } = one;
+      notes[i] = { ...rest, ...(mixed ? { mixed } : pane && { pane }), works };
     }
     settle();
   }
@@ -535,7 +538,7 @@ export function createVillage(data = emptyVillage()) {
           gone.push(...marksOf(now).filter((mark) => !more || (whole ? marks.has(mark) : !works.some(([one]) => one === mark))));
           const [, ended = now.at, pane = null] = works.at(-1) ?? [];
           resident.notes.splice(resident.notes.indexOf(now), 1, ...(more ? [numbered({
-            outcome: now.outcome, at: whole ? ended : now.at, ...(whole ? chatOf(now.outcome, works, pane) : now.pane && { pane: now.pane }), ...(now.mixed && !(whole && spoiled(now.outcome)) && { mixed: true }), ...(now.counted && { counted: true }),
+            outcome: now.outcome, at: whole ? ended : now.at, ...(whole ? chatOf(now.outcome, works, pane) : now.pane && { pane: now.pane }), ...(now.mixed && !(whole && spoiled(now.outcome)) && { mixed: true }), ...(now.counted && { counted: true }), ...(now.got && { got: now.got }),
             ...(more > 1 && { from: whole ? works[0][1] : seen.at, count: more }), ...(later.length && { with: later }), works,
           })] : []));
         }
