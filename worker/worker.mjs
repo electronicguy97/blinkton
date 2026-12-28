@@ -54,7 +54,7 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
       const { workspaces } = await orca.host.call('workspace.list');
       place = workspaces.find(({ id }) => id === home);
       const bot = BOT_HOME.test(place?.path);
-      const chat = bot && pane && await chatIn(run, pane);
+      const chat = bot && pane && typeof place.name === 'string' && place.name.trim() && await chatIn(run, pane);
       if (chat) { await run(openChat(chat, place.name)); return { chat: true }; }
     } catch { /* closed for good: its workspace is still there */ }
     await orca.host.call('workspace.open', { workspaceId: home });

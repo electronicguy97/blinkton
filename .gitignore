@@ -1,2 +1,4 @@
 .orca/
 *.local.js
+*.local.mjs
+*.local.json

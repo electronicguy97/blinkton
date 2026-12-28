@@ -60,7 +60,7 @@ export function lookPage(ui, id) {
   }
   function wear() {
     const given = lookOn(card.value);
-    if (!given) { ui.say(t.badCard); return; }
+    if (!given) { ui.say(t.badCard, 8000); return; }
     now = given;
     const was = ui.on.dress(id, now);
     if (!before || cardOf(was.look) !== cardOf(now)) before = was; // the same text again changes nothing

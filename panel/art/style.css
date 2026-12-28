@@ -119,3 +119,16 @@ select, input { width: 100%; min-width: 0; min-height: 40px; padding: 3px 6px; b
 @container (min-width: 320px) { .album { grid-template-columns: repeat(3, 1fr); } }
 .page .album button { position: relative; display: grid; grid-template-rows: 34px auto; justify-items: center; align-items: end; gap: 6px; min-height: 84px; padding: 8px 2px; font-size: 14px; line-height: 1.2; } .page .album .is-blank { border-style: dashed; border-color: var(--shade-light); background: #4a6078; box-shadow: none; } .album span { align-self: start; } .album i { position: absolute; top: 0; right: 0; padding: 0 4px; background: var(--lamp); color: #1b1f3b; font-style: normal; font-size: 13px; }
 .big { display: grid; place-items: center; min-height: 116px; border: 2px solid var(--edge); background: #437150; }
+
+/* On a yellow button the yellow line of the focus is not seen: there it is dark, inside a yellow rim. */
+.page .undo button:focus-visible, .page .tools .urgent:focus-visible, .page .tools [aria-pressed="true"]:focus-visible, .page .speech [aria-pressed="true"]:focus-visible { outline: 2px solid #1b1f3b; outline-offset: -4px; }
+
+/* High contrast takes the colours away that tell what is chosen and which day had something done */
+@media (forced-colors: active) {
+  .tab[aria-current="page"], .page button[aria-pressed="true"]:not(.week button), .card button[aria-pressed="true"], .page .week .is-done, .key .is-done { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .tab[aria-current="page"]:focus-visible, .page button[aria-pressed="true"]:not(.week button):focus-visible, .card button[aria-pressed="true"]:focus-visible { outline: 2px solid HighlightText; outline-offset: -4px; }
+  .page button[aria-pressed="true"] small, .card button[aria-pressed="true"] small { color: inherit; }
+  .page .undo button:focus-visible, .page .tools .urgent:focus-visible { outline: 2px solid CanvasText; outline-offset: -4px; }
+  .page .week [aria-pressed="true"] { outline: 2px solid CanvasText; outline-offset: 1px; }
+  .page .week button:focus-visible { outline: 3px solid Highlight; outline-offset: 1px; }
+}

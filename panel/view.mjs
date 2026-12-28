@@ -98,11 +98,12 @@ export function createView(root, on) {
     },
     // What was said a moment ago is not true any more.
     hush() { toast.hidden = true; },
-    say(text) {
+    // ms: longer for what went wrong, so it is not gone before somebody looks.
+    say(text, ms = 3000) {
       toast.textContent = text;
       toast.hidden = false;
       clearTimeout(ui.quiet);
-      ui.quiet = setTimeout(() => { toast.hidden = true; }, 3000);
+      ui.quiet = setTimeout(() => { toast.hidden = true; }, ms);
     },
     bot(id) { ui.go('setup'); ui.open(botPage, id); },
   };

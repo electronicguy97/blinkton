@@ -178,12 +178,12 @@ export default (test, openPage) => {
   test('작업자는 네 가지 부탁만 받고, 실패해도 읽은 글을 오류에 담지 않는다', async () => {
     const { default: activate } = await import(pathToFileURL(path.join(ROOT, 'worker', 'worker.mjs')));
     const calls = [];
-    const wire = async (run) => {
+    const wire = async (run, name = '대장') => {
       const asks = {};
       activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async (method, params) => {
         calls.push([method, params]);
         return { workspaces: [
-          { id: 'folder:1', name: '대장', path: 'C:\\Users\\me\\.orca\\bots\\bot-1', branch: SECRET },
+          { id: 'folder:1', name, path: 'C:\\Users\\me\\.orca\\bots\\bot-1', branch: SECRET },
           { id: 'folder:2', name: '별이', path: '/home/me/.orca/bots/bot-2', branch: null },
           { id: 'wt', name: '작업', path: '/home/me/.orca/bots/bot-2/work', branch: null }], truncated: false };
       } } }, run);
@@ -210,6 +210,12 @@ export default (test, openPage) => {
     check((await doors.open({ home: 'folder:1', pane: 'closed' })).chat === false, '폴더만 열고 대화를 열었다고 합니다');
     check((await doors.open({ home: 'wt', pane: 'p2' })).chat === true, '프로젝트의 대화를 열지 못했다고 합니다');
     check(calls.filter(([method]) => method === 'workspace.open').map(([, input]) => input.workspaceId).join() === 'folder:1,wt', '대화가 없을 때 폴더를 열지 않습니다');
+    // A bot without a name: its chat cannot be asked for, so its workspace opens.
+    for (const name of [null, 7, ' ', { a: 1 }]) {
+      ran.length = 0;
+      const odd = await wire(async (args) => { ran.push(args.join(' ')); return print({ agents: [{ ...agent('chat-1', 'folder:1'), paneKey: 'p1' }] }); }, name);
+      check((await odd.open({ home: 'folder:1', pane: 'p1' })).chat === false && !ran.some((one) => one.includes('chats open')) && calls.at(-1)[0] === 'workspace.open', `이름이 ${JSON.stringify(name)}인데 대화를 열려고 합니다: ${ran}`);
+    }
     for (const printed of [SECRET, `{"result": {"messages": "${SECRET}"}}`, `{"result": null, "${SECRET}": 1}`]) {
       const error = await (await wire(async () => printed)).letters().catch((e) => e);
       check(error instanceof Error && !`${error.message}${error.stack}`.includes('비밀'), `오류에 글이 있습니다: ${error.message}`);

@@ -23,12 +23,12 @@ export function placeName(place, { people, teams }) {
   const team = teams.find((one) => one.id === id);
   if (kind === 'team' && team) return t.inFront(team.name);
   if (kind === 'empty') return t.inFront(t.emptyHouse);
-  return t.places[place] ?? t.square;
+  return Object.hasOwn(t.places, place) ? t.places[place] : t.square;
 }
 // The picture of a lot when it stands.
 export const wholePlace = (id, k) => paint(drawPlace(plan(LANTERNS).find((lot) => lot.id === id), 'day', false, 0), PLACE_W, PLACE_H, k);
 // Once it stands there.
-export const goThere = (ui, place) => queueMicrotask(() => ui.go('village', `[data-thing="${place}"]`));
+export const goThere = (ui, place) => queueMicrotask(() => ui.go('village', `[data-thing="${CSS.escape(place)}"]`));
 
 // The three plots. One is chosen, and what can be done with it stands under them.
 export function bed(ui) {

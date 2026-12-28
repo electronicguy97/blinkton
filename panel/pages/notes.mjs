@@ -56,8 +56,9 @@ export function notes(ui) {
     clear.setAttribute('aria-label', `${t.clearOne}: ${name}`);
     node.append(face(look), el('span', 'what', name), clear);
     node.children[1].title = name;
-    for (const { n, outcome, at, from, count = 1, pane } of [...read].reverse()) {
-      const said = t.outcome[outcome] ?? t.outcome.done;
+    for (const { n, outcome: told, at, from, count = 1, pane } of [...read].reverse()) {
+      const outcome = told && !Object.hasOwn(t.outcome, told) ? 'done' : told; // it has ended, whatever the word for it
+      const said = t.outcome[outcome ?? 'done'];
       const line = button(`line is-${outcome ?? 'unknown'}`, count > 1 ? t.times(count, said) : said, () => ui.on.visit(id, pane ?? null));
       const until = from && new Date(from).toDateString() !== new Date(at).toDateString() ? `${t.day(new Date(at))} ${hour(at)}` : hour(at);
       line.append(el('i', '', from ? `${when(from)}~${until}` : when(at)));

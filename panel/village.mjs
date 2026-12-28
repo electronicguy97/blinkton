@@ -338,7 +338,7 @@ export function createVillage(data = emptyVillage()) {
       data.guests.here = data.guests.here.filter(({ id }) => data.guests.met[id]);
     }
     for (const list of ['holds', 'stays']) if (data[list]) data[list] = data[list].filter(({ place, id }) => place !== EMPTY || isGuest(id));
-    for (const one of data.residents) {
+    for (const one of [...data.residents, ...(data.taken?.notes ?? []).map(([, , person]) => person).filter(Boolean)]) {
       const wrong = one.look ? Object.keys(CHOICES).filter((part) => (one.look[part] !== undefined ? !CHOICES[part].includes(one.look[part]) : NEEDED.includes(part))).concat(Number.isSafeInteger(one.look.seed) ? [] : 'seed') : null;
       if (wrong?.length === 0) continue;
       const look = firstLook(one.name ?? one.id, {}, looksBeside(one).filter(Boolean));

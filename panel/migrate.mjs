@@ -35,7 +35,9 @@ const text = (value) => typeof value === 'string';
 const number = Number.isFinite;
 const whole = (value) => Number.isSafeInteger(value) && value >= 0;
 const maybe = (is) => (value) => value == null || is(value);
-const isDay = (value) => text(value) && /^\d{4}-\d\d-\d\d$/.test(value) && number(Date.parse(value));
+const ownName = (value) => text(value) && !(value in {}); // and not one that every object answers to, like __proto__
+// A day of the calendar. Far beyond this century the next day has no such name any more.
+const isDay = (value) => text(value) && /^\d{4}-\d\d-\d\d$/.test(value) && ['19', '20'].includes(value.slice(0, 2)) && number(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
 const listOf = (is) => (value) => (Array.isArray(value) ? value.filter(is) : undefined);
 const mapOf = (is) => (value) => (record(value) ? Object.fromEntries(Object.entries(value).filter(([, one]) => is(one))) : undefined);
 const only = (is) => (value) => (is(value) ? value : undefined);
@@ -61,14 +63,14 @@ const NOTE = fields({
 // 0.1 could keep one without its time.
 const notes = each((value) => { const note = NOTE(value); return note && !('at' in note) && 'outcome' in note ? { ...note, at: note.from ?? Date.now() } : note; }, ['at']);
 const RESIDENT = {
-  id: only((id) => /^r\d+$/.test(id)), home: only(maybe(text)), name: only(maybe(text)), nick: only(text), team: only(text), auto: only(text), spot: only(text), look: only(record), helped: texts, notes,
-  leaning: only((one) => record(one) && maybe(text)(one.team) && number(one.at)), away: only((is) => typeof is === 'boolean'), left: only((is) => is === true), bot: only((is) => is === true), near: only((is) => is === true), chosen: only((is) => is === true), came: only(isDay),
+  id: only((id) => /^r\d+$/.test(id)), home: only(maybe(text)), name: only(maybe(text)), nick: only(text), team: only(ownName), auto: only(ownName), spot: only(text), look: only(record), helped: texts, notes,
+  leaning: only((one) => record(one) && maybe(ownName)(one.team) && number(one.at)), away: only((is) => typeof is === 'boolean'), left: only((is) => is === true), bot: only((is) => is === true), near: only((is) => is === true), chosen: only((is) => is === true), came: only(isDay),
 };
 const numbers = mapOf(number);
 const VILLAGE = fields({
   next: only((n) => whole(n) && n > 0), cleared: only(whole), shown: only(whole), note: only(whole), heard: only(number), counted: only(number), countedAt: only(number), firstHeard: only(number), day: only(text), opened: only(text),
   seen: eachOf(fields({ at: only(number), since: only(number), began: only(number), mark: only(text), open: only((is) => is === true), vague: only((is) => is === true), listed: only((is) => is === true), unknown: only((is) => is === true) }), ['at']), residents: each(fields(RESIDENT), ['id']), put: texts, moves: texts, lots: texts, missed: listOf(number), ties: numbers, flowers: numbers, things: mapOf(text),
-  teams: eachOf(fields({ roof: only(whole), name: only(text), after: only(text) })), pairs: eachOf((pair) => (record(pair) && number(pair.asks) ? { ...pair, talk: number(pair.talk) ? pair.talk : 0, at: number(pair.at) ? pair.at : 0 } : undefined)),
+  teams: (value) => eachOf(fields({ roof: only(whole), name: only(text), after: only(text) }))(record(value) ? Object.fromEntries(Object.entries(value).filter(([id]) => ownName(id))) : value), pairs: eachOf((pair) => (record(pair) && number(pair.asks) ? { ...pair, talk: number(pair.talk) ? pair.talk : 0, at: number(pair.at) ? pair.at : 0 } : undefined)),
   beds: (value) => (Array.isArray(value) ? value.map((bed) => (record(bed) && text(bed.colour) && text(bed.day) ? bed : null)) : undefined),
   guests: (value) => (record(value) ? { ...fields({ came: only(number), checked: only(number) })(value), here: each(fields({ id: only(text), at: only(text), since: only(number), seen: only(number) }), ['id', 'at'])(value.here) ?? [], met: eachOf(fields({ n: only(number), last: only(number), at: only(text), day: only(text) }), ['n', 'last', 'at', 'day'])(value.met) ?? {} } : undefined),
   visit: (value) => (record(value) && Array.isArray(value.lots) && number(value.asks) ? { ...fields({ guests: only(number), paper: only(text) })(value), lots: texts(value.lots) } : undefined),

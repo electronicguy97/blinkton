@@ -30,6 +30,8 @@ export function skiesSince(from, to = Date.now(), fast = false) {
   return [...new Set(skies)];
 }
 
+const WRONG = 8000; // ms. What went wrong is said for longer: nobody should miss it and wonder why nothing happens.
+
 export async function startApp(root, source, bridge) {
   const isSeen = () => root.clientWidth > 0 && !document.hidden;
   const reads = patient(bridge);
@@ -99,7 +101,7 @@ export async function startApp(root, source, bridge) {
       source.open(pane === undefined ? door : { ...door, pane }).then((opened) => {
         const n = putAway([[id, opened?.chat === false ? read.filter(({ outcome }) => outcome !== 'failed' && outcome !== 'stopped') : read]]);
         if (n) view.say(t.clearedOf(name, n));
-      }, () => view.say(t.notOpened));
+      }, () => view.say(t.notOpened, WRONG));
     },
     clear: putAway,
     clearAll(list) {
@@ -136,8 +138,9 @@ export async function startApp(root, source, bridge) {
         if (!traits) throw new Error('not on this computer');
         if (traits.guide) village.remake(id, traits);
         show();
-        view.say(!traits.guide ? t.noSoul : traits.role === 'none' ? t.remadeJobless : t.remade(t.role[traits.role]));
-      } catch { view.say(t.notRemade); }
+        if (!traits.guide) view.say(t.noSoul, WRONG);
+        else view.say(traits.role === 'none' ? t.remadeJobless : t.remade(t.role[traits.role]));
+      } catch { view.say(t.notRemade, WRONG); }
     },
     call: changing(village.call),
     join: changing(village.join),
