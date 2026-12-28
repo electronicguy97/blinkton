@@ -32,7 +32,14 @@ export function linkedSource(orca) {
         const gone = new Set();
         looking.add(gone);
         let projects = [];
-        try { projects = await placesBut(gone); } finally { Promise.allSettled(projects).then(() => looking.delete(gone)); }
+        try {
+          projects = await placesBut(gone);
+          report.unlisted?.(false);
+        } catch (error) {
+          report.unlisted?.(true); // the next minute tries again
+          throw error;
+        } finally { Promise.allSettled(projects).then(() => looking.delete(gone));
+        }
       }
       // Done when everybody is there but the new projects. Those come as soon as each has said what works in it, and hold
       // up nobody. Gives a promise for each of them.

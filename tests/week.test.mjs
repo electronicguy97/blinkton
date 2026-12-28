@@ -79,9 +79,10 @@ export default (test, openPage) => {
     await page.key('Enter', 13, '\r');
     check(await page.evaluate(`!!document.activeElement.closest('.undo')`), `모두 치운 뒤 초점이 ${await page.evaluate('document.activeElement.className')}`);
     await page.key('Enter', 13, '\r');
-    check(await page.evaluate(`!!document.activeElement.closest('.all')`), `되돌린 뒤 초점이 ${await page.evaluate('document.activeElement.className')}`);
+    check(await page.evaluate(`document.activeElement.className === 'done'`), `되돌린 뒤 초점이 ${await page.evaluate('document.activeElement.className')}`);
     check((await page.text('.page')).includes('되돌린 쪽지 2장은 다시 치워도 마을 공사에 더하지 않습니다') && !(await page.text('.page')).includes('더 치우면'), `되돌린 뒤 ${await page.text('.page')}`);
     await page.shot('week-counted-219');
+    await page.evaluate(`document.querySelector('.all .wide').focus()`);
     await page.key('Enter', 13, '\r');
     check(await page.evaluate(`document.querySelector('.toast').hidden`), '되돌려 놓았다는 옛 알림이 남습니다');
     return page;

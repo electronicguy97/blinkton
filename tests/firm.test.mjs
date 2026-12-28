@@ -174,4 +174,17 @@ export default (test, openPage) => {
     await newer.until(`(document.querySelector('.hello')?.textContent ?? '').match(/Couldn’t open|열지 못했습니다/) !== null`, '새 판의 마을을 열지 못한다고 하지 않습니다', 1500);
     await newer.close();
   });
+
+  test('모두 치우기를 되돌리면 초점이 화면에 보이는 첫 쪽지로 가고, Enter를 또 눌러도 다시 치워지지 않는다', async () => {
+    const at = Date.now() - 5 * 60000;
+    const page = await openPage('demo/index.html', { width: 219, height: 500, still: true, before: sill(Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [i, [{ outcome: 'failed', at }, { outcome: 'done', at }]]))) });
+    await page.press('[data-tab="notes"]');
+    await page.evaluate(`document.querySelector('.all .wide').focus()`);
+    await page.key('Enter', 13, '\r');
+    await page.key('Enter', 13, '\r');
+    check(await focused(page) === 'done,true', `초점이 ${await focused(page)}`);
+    await page.key('Enter', 13, '\r');
+    check((await page.town()).residents.every(({ notes }) => notes.length === 2), '다시 치워집니다');
+    return page;
+  });
 };

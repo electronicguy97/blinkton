@@ -87,11 +87,11 @@ export function notes(ui) {
     return [['just', null, () => title(t.justCleared)], ...rows];
   }
   // The keyboard goes on where the next step is, once that is drawn.
-  const then = (selector) => queueMicrotask(() => ui.main.querySelector(selector)?.focus({ preventScroll: true }));
+  const then = (selector, preventScroll = true) => queueMicrotask(() => ui.main.querySelector(selector)?.focus({ preventScroll }));
   function undo({ n }) {
     const node = el('div', 'undo');
     node.setAttribute('role', 'status');
-    node.append(el('span', '', t.clearedAll(n)), button('', t.undo, () => { ui.on.undoClear(); ui.say(t.undone); then('.all .wide'); }));
+    node.append(el('span', '', t.clearedAll(n)), button('', t.undo, () => { ui.on.undoClear(); ui.say(t.undone); then('.done', false); })); // the first note, and not the button that would put them away again
     return node;
   }
 
