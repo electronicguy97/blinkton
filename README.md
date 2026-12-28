@@ -113,6 +113,8 @@ node tests/serve.mjs    # the panel with made-up bots, in a browser
 node tests/run.mjs      # all tests, on Windows with Chrome or Edge and Node.js 22 or later
 ```
 
+The tests also run the code of the versions before, so they need the tags v0.1.0 and v0.2.0: `git fetch --tags`. A ZIP does not have them.
+
 - `worker/`: the part with Full access
 - `panel/village.mjs`: who lives here, what they do, which notes there are
 - `panel/rules.mjs`: what makes the village grow; `garden.mjs`, `guests.mjs` and `outings.mjs` beside it: flowers, animals and who sits where

@@ -11,6 +11,7 @@ const PARTS = ['colour', 'head', 'face', 'eyes', 'top', 'role'];
 export function lookPage(ui, id) {
   const { name, look } = ui.state().people.find((bot) => bot.id === id);
   let now = { ...look };
+  let before = null; // the look that the text of a card took the place of
   const picture = el('div', 'portrait');
   const paintIt = () => picture.replaceChildren(portrait(now, ui.width()));
   const values = {}; // part to the function that says what it is now
@@ -60,10 +61,25 @@ export function lookPage(ui, id) {
   function wear() {
     const given = lookOn(card.value);
     if (!given) { ui.say(t.badCard); return; }
+    before = { ...ui.state().people.find((bot) => bot.id === id).look };
     now = given;
     ui.on.dress(id, now);
     show();
+    ui.redraw();
     ui.main.scrollTop = 0;
+  }
+  function worn() {
+    const node = el('div', 'undo');
+    node.setAttribute('role', 'status');
+    node.append(el('span', '', t.worn), button('', t.undo, () => {
+      now = before;
+      before = null;
+      ui.on.dress(id, now);
+      show();
+      ui.redraw();
+      ui.main.querySelector('.back').focus({ preventScroll: true });
+    }));
+    return node;
   }
   function pair(...buttons) {
     const node = el('div', 'foot');
@@ -77,6 +93,7 @@ export function lookPage(ui, id) {
     blocks: () => [
       ['top', null, () => top(name, ui.back)],
       ['portrait', ui.width(), () => { paintIt(); return picture; }],
+      ...(before ? [['worn', before, worn]] : []),
       ...PARTS.map((key) => [`part ${key}`, null, () => part(key)]),
       ['card', null, () => title(t.card)],
       ['cardSub', null, () => el('p', 'soft pad', t.cardSub)],

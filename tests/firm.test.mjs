@@ -221,6 +221,26 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('"이 글로 바꾸기"는 바꿨다고 하고 되돌릴 수 있다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, still: true, before: sill({}) });
+    const look = async (i) => JSON.stringify((await page.town()).residents[i].look);
+    const open = async (id) => { await page.press('[data-tab="setup"]'); await page.press(`.faces button:nth-child(${id})`); await page.evaluate(`[...document.querySelectorAll('.page button')].find((b) => b.textContent.includes('모습 바꾸기')).click()`); };
+    await open(2);
+    const card = await page.evaluate(`document.querySelector('textarea').value`);
+    await open(1);
+    const before = await look(0);
+    await page.evaluate(`document.querySelector('textarea').value = ${JSON.stringify(card)}`);
+    await page.press('textarea + .foot button:last-child');
+    check((await page.text('.undo')).includes('바꿨습니다'), '바꿨다고 하지 않습니다');
+    check(await look(0) !== before, '바뀌지 않았습니다');
+    await page.noSideScroll('모습 되돌리기');
+    await page.shot('look-undo-219');
+    await page.press('.undo button');
+    check(await look(0) === before && !(await page.evaluate(`!!document.querySelector('.undo')`)), '되돌려지지 않습니다');
+    check(await page.evaluate(`document.activeElement !== document.body`), '초점을 잃습니다');
+    return page;
+  });
+
   test('봇 목록을 기다리는 동안에는 찾는 중이라고 하고, 목록이 비었을 때만 열어 보라고 한다', async () => {
     const page = await openPage('panel/index.html', { width: 219, still: true, before: LINKED('window.places = () => new Promise((done) => { window.answer = done; });') });
     await page.until('!!window.answer', '묻지 않습니다');
