@@ -241,6 +241,23 @@ export default (test, openPage) => {
     return page;
   });
 
+  for (const [width, language] of [[219, 'en'], [350, 'ko']]) test(`쪽지 단추는 누구의 무슨 쪽지인지 읽어 주고, 며칠에 걸친 쪽지는 끝난 날도 적는다 (폭 ${width})`, async () => {
+    const day = new Date(); day.setHours(0, 5, 0, 0);
+    const midnight = day.getTime();
+    const page = await openPage('demo/index.html', { width, language, hour: null, still: true, before: sill({ 1: [{ outcome: 'failed', from: midnight - 10 * 60000, at: midnight, count: 2, n: 1 }], 2: [{ outcome: 'done', at: Date.now() - 60000, with: ['r1'], n: 2 }] }, { note: 2, teams: { t1: { roof: 0, name: '별팀' } } }).replace(/"id":"r([12])"/g, '"id":"r$1","team":"t1"') });
+    await page.press('[data-tab="notes"]');
+    const [first, second] = await page.evaluate(`['r1', 'r2'].map((id) => { const line = document.querySelector('[data-note="' + id + '"] .line'); return [line.getAttribute('aria-label'), line.querySelector('i').textContent]; })`);
+    check(first[0].startsWith('대장') && second[0].startsWith('별이'), `읽는 이름이 ${first[0]} / ${second[0]}`);
+    check(second[0].includes(language === 'ko' ? '전구' : 'bulb'), `전구 안내를 읽지 않습니다: ${second[0]}`);
+    const dates = first[1].match(language === 'ko' ? /\d+월 \d+일/g : /[A-Z][a-z]+ \d+/g) ?? [];
+    check(dates.length === 2 && dates[0] !== dates[1] && first[0].includes(first[1]), `시각이 ${first[1]}`);
+    await page.noSideScroll('쪽지 탭');
+    await page.shot(`notes-days-${width}`);
+    return page;
+  });
+
+  const LINKED = (more) => ORCA(`localStorage.language ??= '"ko"'; window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; };
+    orca.plugin = { request: async (name) => (name === 'places' ? window.places() : name === 'letters' ? [] : {}) }; ${more}`);
   test('봇 목록을 기다리는 동안에는 찾는 중이라고 하고, 목록이 비었을 때만 열어 보라고 한다', async () => {
     const page = await openPage('panel/index.html', { width: 219, still: true, before: LINKED('window.places = () => new Promise((done) => { window.answer = done; });') });
     await page.until('!!window.answer', '묻지 않습니다');
@@ -260,6 +277,16 @@ export default (test, openPage) => {
     await page.until(`!document.querySelector('.trouble') && !!document.querySelector('.home')`, '읽은 뒤에도 알림이 남습니다');
     await page.evaluate('shut = true; minutes.forEach((job) => job())');
     await page.until(`document.querySelector('.troubles').textContent.includes('봇 목록')`, '나중에 읽지 못한 것은 알리지 않습니다');
+    return page;
+  });
+
+  test('팀 번호에 따옴표가 있어도 전구 안내를 누르면 그 팀으로 간다', async () => {
+    const odd = 't"1';
+    const page = await openPage('demo/index.html', { still: true, before: sill({ 1: [{ outcome: 'done', at: Date.now() - 60000, with: ['r2'], n: 1 }] }, { note: 1, teams: { [odd]: { roof: 0, name: '별팀' } } }).replace(/"id":"r([12])"/g, (_, i) => `"id":"r${i}","team":${JSON.stringify(odd)}`) });
+    await page.press('[data-tab="notes"]');
+    await page.press('.done .keep');
+    await page.evaluate(`[...document.querySelectorAll('.told')].find((b) => b.textContent.includes('별팀')).click()`);
+    check(await page.evaluate(`document.querySelector('[data-tab="village"]').getAttribute('aria-current')`) === 'page', '마을로 가지 않습니다');
     return page;
   });
 };

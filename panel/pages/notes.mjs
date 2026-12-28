@@ -59,12 +59,14 @@ export function notes(ui) {
     for (const { n, outcome, at, from, count = 1, pane } of [...read].reverse()) {
       const said = t.outcome[outcome] ?? t.outcome.done;
       const line = button(`line is-${outcome ?? 'unknown'}`, count > 1 ? t.times(count, said) : said, () => ui.on.visit(id, pane ?? null));
-      line.append(el('i', '', from ? `${when(from)}~${hour(at)}` : when(at)));
-      line.setAttribute('aria-label', [...[...line.childNodes].map(({ textContent }) => textContent), !outcome && t.unsure, linked && t.openChat].filter(Boolean).join(', '));
+      const until = from && new Date(from).toDateString() !== new Date(at).toDateString() ? `${t.day(new Date(at))} ${hour(at)}` : hour(at);
+      line.append(el('i', '', from ? `${when(from)}~${until}` : when(at)));
+      const bulb = helped.has(n) && t.madeBulb(...helped.get(n));
+      line.setAttribute('aria-label', [name, ...[...line.childNodes].map(({ textContent }) => textContent), !outcome && t.unsure, bulb, linked && t.openChat].filter(Boolean).join(', '));
       if (linked) line.append(el('span', 'go', '›'));
       line.disabled = !linked; // its workspace is gone
       if (!outcome) line.append(el('small', '', t.unsure));
-      if (helped.has(n)) line.append(el('small', '', t.madeBulb(...helped.get(n))));
+      if (bulb) line.append(el('small', '', bulb));
       node.append(line);
     }
     return node;
@@ -77,7 +79,7 @@ export function notes(ui) {
     const rows = [
       ...just.lots.map((id) => lots.find((lot) => lot.id === id)).filter((lot) => lot.full || lot.covered).map((lot) => [`just ${lot.id}`, lot.covered, () => told(
         paint(lot.covered ? drawCovered('day') : drawPlace(lot, 'day', false, 0), PLACE_W, PLACE_H, 1), t.places[lot.id], lot.covered ? t.opensNext : t.opened, () => ui.go('village', place(lot.id)))]),
-      ...just.teams.map((id) => teams.find((team) => team.id === id)).filter(Boolean).map((team) => [`just ${team.id}`, team.name, () => told(icon(BULB), t.bulbLit(team.name), null, () => ui.go('village', `[data-team="${team.id}"]`))]),
+      ...just.teams.map((id) => teams.find((team) => team.id === id)).filter(Boolean).map((team) => [`just ${team.id}`, team.name, () => told(icon(BULB), t.bulbLit(team.name), null, () => ui.go('village', `[data-team="${CSS.escape(team.id)}"]`))]),
       ...just.bots.map((id) => people.find((bot) => bot.id === id)).filter((bot) => bot && out.has(bot.id)).map((bot) => [`just ${bot.id}`, [bot.name, bot.look, out.get(bot.id)], () => told(
         paint(drawBot(bot.look, 'day'), BOT_W, BOT_H, 1), bot.name, t.goesOut(t.short[out.get(bot.id).place]), () => ui.go('village', `[data-bot="${bot.id}"]`))]),
     ];

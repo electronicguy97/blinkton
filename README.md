@@ -37,7 +37,7 @@ Coming from 0.1? Bots, looks, teams, notes and everything that was built come al
 
 ## Things to do in the village
 
-- **Clear notes.** Opening a chat from Blinkton clears its notes. A failed or stopped one goes only with its own chat; when Orca can no longer tell which chat that was, clear it by hand. After two days the mail dog takes the note of a finished job along by itself; failed and stopped ones stay until you look. Either way the village grows by the same amount, one new place a day at most. From the second place on you choose which of two comes next.
+- **Clear notes.** Opening a chat from Blinkton clears its notes. A failed or stopped one goes only with its own chat; when Orca can no longer tell which chat that was, clear it by hand. Two days after it came, the mail dog takes the note of a finished job along by itself; failed and stopped ones stay until you look. Either way the village grows by the same amount, one new place a day at most. From the second place on you choose which of two comes next.
 - **Look at the notice board** on the square when a bird sits on it: something is new. The daily paper made of numbers is there too.
 - **Plant flowers.** A flower blooms when the date has changed twice, and never wilts. Pick it and put it on a sill or at a place.
 - **Meet twelve animals.** Who comes depends on flowers, places, the sky and whether everybody is resting, never on how much was done. None leaves before you have seen it, and each leaves something behind for you to put out.

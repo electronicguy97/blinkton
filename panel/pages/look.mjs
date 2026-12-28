@@ -1,4 +1,4 @@
-// Choosing the look of one bot by hand, or from a card somebody gave. Nothing changes until it is kept.
+// Choosing the look of one bot by hand, or from a card somebody gave. Only the text of a card changes it at once, and can be undone.
 import { pick } from '../art/pick.mjs';
 import { RAMP } from '../art/engine.mjs';
 import { cardOf, lookOn } from '../card.mjs';
