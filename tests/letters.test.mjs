@@ -140,7 +140,7 @@ export default (test, openPage) => {
     await send([[1, 0, 11, 'ask', 0], [2, 1, 10, 'ask', 0], [3, 2, 9, 'ask', 0], [4, 3, 8, 'ask', 0], [5, 4, 7, 'ask', 60000]]);
     check(await page.evaluate(`[document.querySelectorAll('.letter').length, document.querySelectorAll('.roads canvas').length].join()`) === '3,5', '강아지나 길돌의 수가 틀립니다');
     await page.press('[data-tab="mail"]');
-    await page.press('.talk .wide');
+    await page.press('.talk .line');
     const shown = await page.evaluate(`(() => { const road = document.querySelector('.is-shown'); const b = document.activeElement.getBoundingClientRect(); return [document.querySelectorAll('.is-shown').length, !!road, document.activeElement.dataset.bot, b.top > 0 && b.bottom < innerHeight].join(); })()`);
     check(shown === '1,true,r5,true', `찾아간 길이 ${shown}`);
     await page.shot('road-219');

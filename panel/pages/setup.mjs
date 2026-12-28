@@ -81,9 +81,9 @@ export function botPage(ui, id) {
     }));
     return node;
   }
-  function key() { // what the colours say
+  function key(kinds) { // what the colours say
     const node = el('p', 'soft pad key');
-    node.append(...['is-done', 'is-bad', 'is-knocked'].map((kind, i) => { const one = el('span', '', t.daysKey[i]); one.prepend(el('i', kind)); return one; }));
+    node.append(...['is-done', 'is-bad', 'is-knocked'].flatMap((kind, i) => { if (!kinds[i]) return []; const one = el('span', '', t.daysKey[i]); one.prepend(el('i', kind)); return one; }));
     return node;
   }
   function place({ place: spot, days }) {
@@ -109,19 +109,16 @@ export function botPage(ui, id) {
       return [
         ['top', name, () => top(name, ui.back)],
         ['portrait', [look, ui.width()], () => { const node = el('div', 'portrait'); node.append(portrait(look, ui.width())); return node; }],
+        ...(linked ? [['chat', null, () => { const node = wide('chat', t.openChat, () => ui.on.visit(id)); node.classList.add('keep'); return node; }]] : [['unlinked', null, () => el('p', 'soft pad', t.unlinked)]]),
+        ['pair', away, () => { const node = el('div', 'pair2'); if (!away) node.append(wide('see', t.seeWindow, () => ui.go('village', `[data-bot="${id}"]`))); node.append(wide('look', t.changeLook, () => ui.open(lookPage, id))); return node; }],
         ['days', null, () => title(t.days)],
         ['week', [days, shown], () => week(days, shown)],
-        ['key', null, key],
+        ...((kinds) => (kinds.some(Boolean) ? [['key', kinds, () => key(kinds)]] : []))([days.some(({ kind }) => kind === 'done'), days.some(({ kind }) => kind === 'bad'), days.some(({ knocked }) => knocked)]),
         ['day', shown, () => el('p', 'pad', `${t.newsDay(dateOf(shown.day))}: ${saysOf(shown).map((one) => one.replace(/(?<=\d) | (?=\d)/g, '\u00a0')).join('\u00a0· ')}`)], // a number stays with its word
-        ['how', null, () => el('p', 'soft pad', `${t.daysHow} ${t.daysNote}`)],
+        ['how', null, () => el('p', 'soft pad', t.daysNote)],
         ...(away ? [] : [ // it has no window, and no place is kept for it
           ...(post ? [['place', post, () => place(post)]] : []),
-          ['see', null, () => wide('see', t.seeWindow, () => ui.go('village', `[data-bot="${id}"]`))],
         ]),
-        linked ? ['chat', null, () => wide('chat', t.openChat, () => ui.on.visit(id))] : ['unlinked', null, () => el('p', 'soft pad', t.unlinked)],
-        ['more', null, () => title(t.moreHead)],
-        ['look', null, () => wide('look', t.changeLook, () => ui.open(lookPage, id))],
-        ...(bot.bot && linked ? [['remake', null, () => wide('remake', t.remake, () => ui.on.remake(id))]] : []),
         ['nick', null, () => title(t.nickname)],
         ['field', [given, nick], () => field(t.nickname, nick ?? '', { most: 20, placeholder: given ?? '' }, (text) => ui.on.call(id, text))],
         ['named', [given, nick], () => el('p', 'soft pad', nick && given ? t.realName(given) : t.nickSub)],
@@ -129,9 +126,10 @@ export function botPage(ui, id) {
         ['teams', [chosen, bot.autoName, teams.map((team) => [team.id, team.name])], () => teamChoice(bot, teams)],
         ['why', [chosen, bot.why], () => reason(bot)],
         ...(chosen ? [['auto', null, () => button('wide', t.backAuto, () => ui.on.join(id, null))]] : []),
-        ['out', away, () => title(away ? t.gone : t.out)],
-        ['hides', null, () => el('p', 'soft pad', t.outSub)],
-        ['door', away, () => { const door = button('wide', away ? t.moveIn : t.moveOut, () => ui.on.away(id, !away)); door.dataset.door = id; return door; }],
+        ...(bot.bot && linked ? [['remake', null, () => { const node = wide('remake', t.remake, () => ui.on.remake(id)); node.classList.add('rare'); return node; }]] : []),
+        ...(away ? [['out', null, () => title(t.gone)]] : []),
+        ['door', away, () => { const door = button('wide rare', away ? t.moveIn : t.moveOut, () => ui.on.away(id, !away)); door.dataset.door = id; return door; }],
+        ...(away ? [] : [['hides', null, () => el('p', 'soft pad', t.outSub)]]),
       ];
     },
   };

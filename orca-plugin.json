@@ -3,7 +3,7 @@
   "execution": "trusted-worker",
   "id": "blinkton",
   "name": "Blinkton",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Blinkton, a pixel-art village for your Orca bots. One window for each bot: see who works, who waits for you and who asks whom, press a window to open its chat, clear the notes and the village grows. Bots that rest sit outside, flowers bloom and animals drop by. Orca hands it messages between bots with titles and texts. It keeps who wrote to whom and when, and never saves or shows the rest. For the look of a new bot it reads its SOUL.md, or else CLAUDE.md or AGENTS.md, and keeps none of the text. In English and Korean.",
   "author": { "name": "electronicguy97", "url": "https://github.com/electronicguy97" },
   "repository": "https://github.com/electronicguy97/blinkton",

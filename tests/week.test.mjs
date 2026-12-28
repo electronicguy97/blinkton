@@ -94,7 +94,7 @@ export default (test, openPage) => {
     const look = () => page.evaluate(`[getComputedStyle(document.querySelector('.roads canvas')).filter, ...['r1', 'r6', 'r2'].map((id) => getComputedStyle(document.querySelector('[data-bot="' + id + '"]')).outlineStyle)].join('|')`);
     check(await look() === 'none|none|none|none', `누르기 전 ${await look()}`);
     await page.press('[data-tab="mail"]');
-    await page.press('.talk .wide');
+    await page.press('.talk .line');
     await page.evaluate('document.activeElement.blur()');
     const now = (await look()).split('|');
     check(now[0] !== 'none' && now[1] === 'solid' && now[2] === 'solid' && now[3] === 'none', `누른 뒤 ${now}`);

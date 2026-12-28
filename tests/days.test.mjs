@@ -10,7 +10,7 @@ const seeded = (more) => ({ before: `if (!sessionStorage.seeded) { sessionStorag
 const cell = (ago) => `.week [data-day="${day(ago)}"]`;
 const label = (page, ago) => page.evaluate(`document.querySelector('${cell(ago)}').getAttribute('aria-label')`);
 const chosen = (page) => page.evaluate(`[...document.querySelectorAll('.week [aria-pressed="true"]')].map((one) => one.dataset.day).join()`);
-const told = async (page) => (await page.text('.key + p')).replaceAll('\u00a0', ' '); // a number does not part from its word
+const told = async (page) => (await page.text('.week ~ p:not(.key)')).replaceAll('\u00a0', ' '); // a number does not part from its word
 const openBot = async (page, id) => { await page.press('[data-tab="setup"]'); await page.press(`[data-person="${id}"]`); };
 
 export default (test, openPage) => {
@@ -62,7 +62,7 @@ export default (test, openPage) => {
     const page = await openPage('demo/index.html', { width, height: 767, still: true, language, ...seeded({ days: r2 }) });
     const date = (ago) => new Date(new Date().getFullYear(), new Date().getMonth(), new Date().getDate() - ago);
     await openBot(page, 'r2');
-    check(await page.evaluate(`document.querySelector('.portrait').nextElementSibling.textContent`) === t.days, '초상화 바로 아래가 14일이 아닙니다');
+    check(await page.evaluate(`document.querySelector('.portrait').nextElementSibling.textContent`) === t.openChat && await page.evaluate(`document.querySelector('.pair2').nextElementSibling.textContent`) === t.days, '초상화, 대화 열기, 14일의 순서가 아닙니다');
     const places = await page.evaluate(`[...document.querySelectorAll('.week button')].map((one) => { const b = one.getBoundingClientRect(); return [Math.round(b.top), Math.round(b.left), b.width, b.height]; })`);
     check(places.length === 14 && new Set(places.slice(0, 7).map(([y]) => y)).size === 1 && places[13][0] > places[0][0] && places[13][1] === Math.max(...places.map(([, x]) => x)), `칸이 ${JSON.stringify(places)}`);
     check(places.every(([, , w, h]) => w >= 24 && h >= 24), '칸이 누르기에 작습니다');
@@ -75,7 +75,7 @@ export default (test, openPage) => {
     check(await colour(2) === 'rgb(107, 127, 140)' && await colour(3) !== await colour(2), `결과 모름만 있는 날이 ${await colour(2)}`);
     check(await page.evaluate(`document.querySelector('.week').getAttribute('aria-label')`) === t.days, '묶음의 이름이 없습니다');
     check(await page.evaluate(`[...document.querySelectorAll('.week + .key span')].map((one) => one.textContent).join('|')`) === t.daysKey.join('|'), '색 설명이 없습니다');
-    check(await page.text('.key + p + p') === `${t.daysHow} ${t.daysNote}`, `설명이 "${await page.text('.key + p + p')}"`);
+    check(await page.text('.key + p + p') === t.daysNote, `설명이 "${await page.text('.key + p + p')}"`);
     await page.press(cell(4));
     check(await told(page) === `${t.newsDay(date(4))}: ${full.join(' · ')}` && await chosen(page) === day(4), `고른 날이 "${await told(page)}"`);
     check(await page.evaluate('document.activeElement.dataset.day') === day(4), '고른 칸의 초점이 풀립니다');
@@ -91,7 +91,7 @@ export default (test, openPage) => {
   test('폭 219의 영어에서 낱말이 줄 가운데서 갈라지지 않는다', async () => {
     const page = await openPage('demo/index.html', { width: 219, height: 767, still: true, language: 'en', ...seeded({ days: { [day(0)]: { works: { r2: { unknown: 4 } } } } }) });
     await openBot(page, 'r2');
-    const split = await page.evaluate(`(() => { const text = document.querySelector('.key + p').firstChild; const out = []; for (const { index, 0: word } of text.data.matchAll(/[A-Za-z]+/g)) { const range = document.createRange(); range.setStart(text, index); range.setEnd(text, index + word.length); if (range.getClientRects().length > 1) out.push(word); } return out.join(); })()`);
+    const split = await page.evaluate(`(() => { const text = document.querySelector('.week + p').firstChild; const out = []; for (const { index, 0: word } of text.data.matchAll(/[A-Za-z]+/g)) { const range = document.createRange(); range.setStart(text, index); range.setEnd(text, index + word.length); if (range.getClientRects().length > 1) out.push(word); } return out.join(); })()`);
     check(!split, `갈라진 낱말: ${split}`);
     return page;
   });
@@ -119,7 +119,7 @@ export default (test, openPage) => {
     await page.evaluate(`fake.place({ home: 'quiet', name: '조용이' })`);
     await openBot(page, 'r2');
     check(await page.evaluate(`[...document.querySelectorAll('.week button')].every((one) => !one.className)`) && await chosen(page) === day(0), '기록이 없는데 칸이 차 있습니다');
-    check((await told(page)).endsWith(': 기록 없음') && (await page.text('.key + p + p')).endsWith('깜빡동을 닫아 둔 동안의 일은 빠질 수 있습니다.'), `"${await told(page)}"`);
+    check((await told(page)).endsWith(': 기록 없음') && (await page.text('.week + p + p')).endsWith('깜빡동을 닫아 둔 동안의 일은 빠질 수 있습니다.'), `"${await told(page)}"`);
     check(!(await page.text('.page')).includes('단골인 곳'), '단골이 아닌데 단골인 곳이 나옵니다');
     await page.shot('days-none-219');
     return page;

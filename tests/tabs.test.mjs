@@ -168,7 +168,7 @@ export default (test, openPage) => {
     await page.press('[data-tab="mail"]');
     await page.evaluate(`fake.letters([[0, 1, 'ask', 3], [0, 1, 'ask', 2], [2, 3, 'ask', 38], [4, 5, 'ask', 0]].map(([a, b, kind, ago], i) => ({ n: i + 1, id: 'm' + i, from: 'home-' + a, to: 'home-' + b, kind, at: Date.now() - ago * 60000 })))`);
     const talks = await page.evaluate(`[...document.querySelectorAll('.talk')].map((n) => [...n.children].slice(0, 2).map((one) => one.textContent).join('').replace(/[▶◀]/, ' ')).join('|')`);
-    check(talks === '망치 도장이답을 기다리는 중38분째|대장 별이답을 기다리는 중3분째|까치 훈장님부탁이 가는 중', `오가는 편지가 ${talks}`);
+    check(talks === '망치 도장이답을 기다리는 중38분째›|대장 별이답을 기다리는 중3분째›|까치 훈장님부탁이 가는 중›', `오가는 편지가 ${talks}`);
     check((await page.text('.often li')).startsWith('대장 · 별이같은 집2') && (await page.text('.page')).includes('제목과 내용은 저장하지도 보여 주지도 않습니다'), '자주 주고받는 사이나 안내가 틀립니다');
     await page.press('.talk .end');
     check(await page.evaluate('opened.home') === 'home-2', '얼굴을 눌러도 대화가 열리지 않습니다');

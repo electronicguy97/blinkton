@@ -22,9 +22,13 @@ export function mail(ui) {
     const mid = el('span', 'mid');
     mid.append(icon(PICTURE[phase]), el('i', 'arrow', phase === 'reply' ? '◀' : '▶'));
     way.append(end(by.get(from)), mid, end(by.get(to)));
-    const says = el('p', '', t.phase[phase]);
-    if (phase === 'wait' && minutes(at)) says.append(el('small', '', t.since(minutes(at))));
-    node.append(way, says, button('wide', `${t.onRoad} ›`, () => ui.go('village', `[data-bot="${phase === 'reply' ? to : from}"]`, `${from} ${to}`)));
+    const waited = phase === 'wait' && minutes(at) ? t.since(minutes(at)) : '';
+    const says = button('line', undefined, () => ui.go('village', `[data-bot="${phase === 'reply' ? to : from}"]`, `${from} ${to}`));
+    says.append(el('span', '', t.phase[phase]));
+    says.setAttribute('aria-label', [t.phase[phase], waited, t.onRoad].filter(Boolean).join(', '));
+    if (waited) says.append(el('i', '', waited));
+    says.append(el('span', 'go', '›'));
+    node.append(way, says);
     return node;
   }
 
@@ -36,7 +40,7 @@ export function mail(ui) {
       const words = ['words', null, () => el('p', 'soft pad', t.words)];
       if (told && !pairs.length && !talks.length) return [['calm', null, () => calm('mail', t.calmMail, t.calmMailSub)], words];
       // Two of one team live in one house, and every work they did together and that was put away is a bulb on it.
-      const often = pairs.slice(0, MOST).map((one) => ({ ...one, house: Boolean(by.get(one.a).team) && by.get(one.a).team === by.get(one.b).team, bulbs: ties.find(({ a, b }) => a === one.a && b === one.b)?.count ?? 0, beside: beside.includes(`${one.a} ${one.b}`) }));
+      const often = pairs.filter(({ asks }) => asks > 1).slice(0, MOST).map((one) => ({ ...one, house: Boolean(by.get(one.a).team) && by.get(one.a).team === by.get(one.b).team, bulbs: ties.find(({ a, b }) => a === one.a && b === one.b)?.count ?? 0, beside: beside.includes(`${one.a} ${one.b}`) }));
       return [
         // Could not look yet: the line on top says so, and nothing here claims to know.
         ...(told || !troubles.includes('lost') ? [['now', talks.length, () => title(t.nowHead, talks.length || undefined)]] : []),
@@ -45,9 +49,7 @@ export function mail(ui) {
         ...(often.length ? [['head', null, () => title(t.oftenHead)], ['often', often.map((one) => [one, known(one.a), known(one.b)]), () => {
           const list = el('ul', 'often');
           list.append(...often.map((one) => {
-            const bar = el('i');
-            bar.style.width = `${one.asks / often[0].asks * 100}%`;
-            const row = pair(by, one, one.asks, [bar]);
+            const row = pair(by, one, one.asks);
             const more = [one.house && [t.sameHouse, one.bulbs && t.bulbs(one.bulbs)].filter(Boolean).join(' · '), one.beside && t.restTogether].filter(Boolean);
             row.querySelector('span').append(...more.map((line) => el('small', '', line)));
             return row;
