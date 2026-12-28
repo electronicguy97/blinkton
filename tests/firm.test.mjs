@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { check } from './browser.mjs';
 import { logged } from '../panel/log.mjs';
-import { openStore } from '../panel/store.mjs';
+import { openStore, patient } from '../panel/store.mjs';
 import { createVillage } from '../panel/village.mjs';
 
 const HOUR = 60 * 60000;
@@ -142,6 +142,16 @@ export default (test, openPage) => {
     check((await openStore(real)).data.residents.map(({ home }) => home).join() === 'a,b', '0.2의 마을을 가립니다');
   });
 
+  // Saved by 0.1 and opened by 0.2, so both villages are there. shut: as Orca answers when it cannot read its file.
+  const V1 = { version: 1, next: 2, seen: {}, cleared: 3, residents: [{ id: 'r1', home: 'a', name: 'a', nick: 'old', notes: [] }] };
+  const closing = (real) => {
+    const it = { shut: true };
+    it.storage = { ...real, get: async (key) => (it.shut ? null : real.get(key)), keys: async () => (it.shut ? [] : real.keys()), set: async (key, value) => { if (it.shut) throw new Error('storage could not be read'); return real.set(key, value); } };
+    return it;
+  };
+  const opened = async (storage) => { const store = await openStore(storage, undefined, () => 0); const village = logged(createVillage(store.data)); return { village, save: () => store.save(village.data, { log: village }) }; };
+  const homes = (data) => data.residents.map(({ home, nick }) => `${home}${nick ?? ''}`).join();
+
   const ORCA = (more) => `{
     const on = {}; window.writes = [];
     window.orca = { on(event, handler) { on[event] = handler; if (event === 'workspace.changed') handler({ context: null }); }, host: { call: async () => ({ agents: [] }) },
@@ -219,6 +229,10 @@ export default (test, openPage) => {
     check(await page.evaluate(`!document.querySelector('.over section') && !!document.querySelector('.back')`), '카드가 게시판 위에 남습니다');
     await page.press('.back');
     check(await page.evaluate(`!!document.querySelector('[data-spot="board"]') && document.activeElement !== document.body`), '돌아오지 않거나 초점을 잃습니다');
+    await page.press('[data-spot="bed"]');
+    await page.evaluate(`(() => { const board = document.querySelector('[data-spot="board"]'); board.focus(); board.click(); })()`);
+    await page.key('Escape', 27);
+    check(await page.evaluate('document.activeElement.dataset.spot') === 'board', `게시판에서 돌아온 초점이 ${await page.evaluate('document.activeElement.dataset.spot')}`);
     return page;
   });
 
