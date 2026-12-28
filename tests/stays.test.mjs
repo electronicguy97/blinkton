@@ -64,11 +64,11 @@ export default (test) => {
       look(data, far);
       assert.equal(days(data, 'garden', 1, far), far);
     }
-    for (const far of [2, 20, 400, 3000]) { // it began while the clock was ahead
+    for (const far of [20, 400, 3000]) { // it began while the clock was ahead
       const data = town(3);
       for (const n of [far, 1, 2]) look(data, n);
       assert.equal(days(data, 'garden', 1, 2), 2, `${far}일에 정한 단골이 ${days(data, 'garden', 1, 2)}일째`);
-      if (far > 32) assert.equal(data.holds.length, 3); // and the village goes on giving
+      assert.equal(data.holds.length, 3); // and the village goes on giving
       look(data, 9);
       assert.equal(days(data, 'garden', 1, 9), 9);
     }
@@ -79,6 +79,88 @@ export default (test) => {
     pick(data, 'garden', 1, 1);
     look(data, 60);
     assert.equal(days(data, 'garden', 1, 60), 60);
+  });
+
+  test('시계가 잠깐 뒤로 갔다 오면 날수가 그대로 돌아오고, 뒤로 간 채 내보내거나 들여도 늘지 않는다', () => {
+    for (const back of [-1, -60, -365, -2500]) {
+      const data = town(3);
+      for (const n of [1, 2, 3]) look(data, n);
+      for (const n of [3 + back, 3 + back, 3, 4]) look(data, n);
+      alone(data);
+      assert.deepEqual([1, 2, 3].map((i) => days(data, PLACES[i - 1], i, 4)), [4, 3, 2], `${back}일`);
+      look(data, 40);
+      assert.equal(days(data, 'garden', 1, 40), 40);
+    }
+    for (const act of ['그대로', '내보냄', '들임']) { // 60 days were over, then it was in again for one
+      const data = town(1, { 1: 'pond' });
+      look(data, 1);
+      look(data, 60);
+      for (const [away, n] of [[true, 60], [true, 100], [false, 101], ...(act === '내보냄' ? [[true, 50]] : act === '들임' ? [[true, 50], [false, 50]] : [[false, 50]]), [false, 101]]) { data.residents[0].away = away; look(data, n); }
+      assert.equal(days(data, 'pond', 1, 101), 61, act);
+      look(data, 103);
+      assert.equal(days(data, 'pond', 1, 103), 63, act);
+    }
+  });
+
+  test('시계가 앞선 사이 하루 들였다 내보낸 단골은 그전에 지낸 날수를 잃지 않는다', () => {
+    const data = town(1, { 1: 'pond' });
+    for (const [away, n] of [[false, 1], [false, 10], [true, 10], [false, 71], [true, 71], [true, 31], [false, 31]]) { data.residents[0].away = away; look(data, n); }
+    assert.equal(days(data, 'pond', 1, 31), 11);
+  });
+
+  test('시계가 뒤로 간 사이에 맡은 단골도 돌아온 날부터 센다', () => {
+    const data = town(2);
+    look(data, 100);
+    look(data, 40);
+    assert.equal(holdOf(data, 'tree').id, 'r2');
+    look(data, 100);
+    look(data, 101);
+    assert.deepEqual([days(data, 'garden', 1, 101), days(data, 'tree', 2, 101)], [2, 2]);
+  });
+
+  test('시계가 앞섰을 때 멈춘 날수는 돌아온 날에 맞고, 새 단골도 바로 다시 생긴다', () => {
+    const data = town(1, { 1: 'pond' });
+    look(data, 1);
+    look(data, 10);
+    for (const [away, n] of [[true, 30], [true, 10], [false, 10]]) { data.residents[0].away = away; look(data, n); }
+    for (const n of [10, 12, 29, 30, 31, 45]) { look(data, n); assert.equal(days(data, 'pond', 1, n), n); }
+    for (const far of [5, 30]) {
+      const more = town(3);
+      for (const n of [1, far, 2]) look(more, n);
+      assert.equal(more.holds.length, 3, `${far}일로 갔다 오니 새 단골이 없습니다`);
+    }
+  });
+
+  test('늦게 알려진 옛 선택은 나중에 고른 것을 덮지 않고, 그 사이 저절로 맡은 단골의 날수도 남긴다', () => {
+    for (const what of [2, 'none']) {
+      const data = town(3);
+      look(data, 1);
+      pick(data, 'pond', what, 2);
+      look(data, 7);
+      const was = structuredClone(data);
+      assert.equal(pick(data, 'pond', 1, 1), false);
+      assert.deepEqual(data, was);
+    }
+    const auto = town(2);
+    look(auto, 2, GARDEN);
+    look(auto, 7, GARDEN);
+    pick(auto, 'garden', 2, 1, GARDEN);
+    look(auto, 7, GARDEN);
+    assert.deepEqual([holdOf(auto, 'garden').id, days(auto, 'garden', 1, 7)], ['r2', 6]);
+    const ahead = town(2); // chosen while the clock was ahead: the owner can choose anew
+    look(ahead, 30);
+    pick(ahead, 'pond', 2, 30);
+    look(ahead, 1);
+    assert.equal(pick(ahead, 'pond', 1, 1), true);
+  });
+
+  test('0.2에서 내보내 둔 단골은 들인 날이 1일째다', () => {
+    const data = town(1, { 1: 'pond' });
+    data.residents[0].away = true;
+    look(data, 1);
+    data.residents[0].away = false;
+    look(data, 10);
+    assert.equal(days(data, 'pond', 1, 10), 1);
   });
 
   test('하루에 여러 번 바꿔도 하루는 한 번만 세고, 다시 고르면 멈춘 날수에서 이어진다', () => {
@@ -226,6 +308,7 @@ export default (test) => {
     for (let k = 0; k < 4000; k += 1) {
       const data = town(1 + r(5));
       let now = 1;
+      if (k % 2) data.odd = true; // its clock goes back for a moment now and then
       for (let step = 0; step < 25; step += 1) {
         const what = r(7);
         const bot = data.residents[r(data.residents.length)];
@@ -236,6 +319,7 @@ export default (test) => {
         else if (what === 4) choose(data, place, { id: bot.id, home: bot.home }, D(now), open);
         else if (what === 5) choose(data, place, ['auto', 'none'][r(2)], D(now), open);
         else { for (const one of data.residents) if (one.spot === place) delete one.spot; bot.spot = place; } // as 0.2 does
+        if (data.odd && data.asOf && !r(4)) { look(data, now - 1 - r(90), open); alone(data); }
         look(data, now, open);
         alone(data);
         if (data.dealt === D(now)) { const was = structuredClone(data); look(data, now, open); assert.deepEqual(data, was); }
