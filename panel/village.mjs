@@ -668,6 +668,7 @@ export function createVillage(data = emptyVillage()) {
     inHand: () => ({ flowers: Object.entries(data.flowers ?? {}).filter(([, n]) => n > 0), gifts: Object.entries(data.guests?.met ?? {}).filter(([, { gift }]) => gift).sort(([, a], [, b]) => a.n - b.n).map(([id]) => id) }),
     // Who rests at a place whenever it can. One bot for a place, and one place for a bot; null for anybody.
     regular(place, id) {
+      if (id && !who(id)) return; // it left while it was chosen, and the regular there stays
       for (const resident of data.residents) if (resident.spot === place) delete resident.spot;
       if (id) who(id).spot = place;
     },

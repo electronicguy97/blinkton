@@ -70,6 +70,19 @@ export default (test) => {
     assert.deepEqual([beds[0]?.colour, x.notes.length, x.spot, y.notes.length, y.nick, cleared, guests?.here.length > 0], ['red', 0, 'garden', 1, '둘째', 1, true]);
   });
 
+  test('단골을 바꾸는 사이 새 봇이 사라져도 원래 단골이 남는다', async () => {
+    const [storage, a, b] = await two();
+    a.village.regular('garden', 'r1');
+    await a.save();
+    await b.save(true);
+    b.village.regular('garden', 'r2');
+    a.village.gone('y');
+    await a.save();
+    await b.save();
+    await a.save(true);
+    for (const { residents } of [await read(storage), a.village.data, b.village.data]) assert.deepEqual(residents.map(({ home, spot }) => [home, spot]), [['x', 'garden']]);
+  });
+
   test('두 패널이 같은 알림을 듣고 같은 쪽지를 치워도 한 번만 세고, 치운 쪽지가 되살아나지 않는다', async () => {
     const [storage, a, b] = await two();
     for (const one of [a, b]) one.village.agent(work('x', 1));
