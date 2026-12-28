@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { check } from './browser.mjs';
 import { logged } from '../panel/log.mjs';
-import { openStore } from '../panel/store.mjs';
+import { openStore, patient } from '../panel/store.mjs';
 import { createVillage } from '../panel/village.mjs';
 
 const HOUR = 60 * 60000;
@@ -142,6 +142,65 @@ export default (test, openPage) => {
     check((await openStore(real)).data.residents.map(({ home }) => home).join() === 'a,b', '0.2의 마을을 가립니다');
   });
 
+  // Saved by 0.1 and opened by 0.2, so both villages are there. shut: as Orca answers when it cannot read its file.
+  const V1 = { version: 1, next: 2, seen: {}, cleared: 3, residents: [{ id: 'r1', home: 'a', name: 'a', nick: 'old', notes: [] }] };
+  const closing = (real) => {
+    const it = { shut: true };
+    it.storage = { ...real, get: async (key) => (it.shut ? null : real.get(key)), keys: async () => (it.shut ? [] : real.keys()), set: async (key, value) => { if (it.shut) throw new Error('storage could not be read'); return real.set(key, value); } };
+    return it;
+  };
+  const opened = async (storage) => { const store = await openStore(storage, undefined, () => 0); const village = logged(createVillage(store.data)); return { village, save: () => store.save(village.data, { log: village }) }; };
+  const homes = (data) => data.residents.map(({ home, nick }) => `${home}${nick ?? ''}`).join();
+
+  for (const when of ['저장하기 전에', '저장에 한 번 실패한 뒤', '두 패널에서']) test(`옮긴 마을을 잠깐 읽지 못했다가 ${when} 다시 읽어도 0.1의 옛 마을이 새 마을을 덮지 않는다`, async () => {
+    const real = memory({ village: structuredClone(V1) });
+    const first = await opened(real);
+    await first.save();
+    first.village.call('r1', 'NEW');
+    first.village.agent({ home: 'a', key: 'x', state: 'work', since: T, at: T }, false, T);
+    first.village.agent(ended('a', 'x', T + 1, 'failed'), false, T + 1);
+    await first.save();
+    const it = closing(real);
+    const panels = [await opened(it.storage), ...(when === '두 패널에서' ? [await opened(it.storage)] : [])];
+    if (when === '저장에 한 번 실패한 뒤') { panels[0].village.place({ home: 'b', name: 'b', bot: true }); await panels[0].save().catch(() => {}); }
+    it.shut = false;
+    for (const home of ['b', 'c', 'd']) for (const { village, save } of panels) {
+      village.place({ home, name: home, bot: true });
+      await save();
+      for (const data of [village.data, (await openStore(real)).data]) check(homes(data).startsWith('aNEW,b') && data.residents[0].notes[0]?.outcome === 'failed', `${home} 뒤 ${JSON.stringify(data.residents)}`);
+    }
+  });
+
+  test('0.1의 마을이 있다는데 읽히지 않으면 새 마을을 저장하지 않고, 읽히면 그것을 연다', async () => {
+    const real = memory({ village: structuredClone(V1) });
+    const it = closing(real);
+    let mute = true;
+    const { village, save } = await opened({ ...it.storage, get: async (key) => (key === 'village' && mute ? null : it.storage.get(key)) });
+    it.shut = false;
+    village.place({ home: 'b', name: 'b', bot: true });
+    let failed = false;
+    await save().catch(() => { failed = true; });
+    check(failed && !real.values['v2.head'], '읽지 못한 마을 위에 새 마을을 저장합니다');
+    mute = false;
+    await save();
+    check(homes((await openStore(real)).data) === 'aold,b', homes((await openStore(real)).data));
+  });
+
+  test('연 뒤에 읽는 말에 대답이 없어도 저장이 멈춘 채로 있지 않는다', async () => {
+    const real = memory({ village: structuredClone(V1) });
+    const it = closing(real);
+    let hung = 0;
+    const reads = patient({ ...it.storage, get: (key) => (key === 'village' && !it.shut && !hung++ ? new Promise(() => {}) : it.storage.get(key)) }, 300);
+    const { village, save } = await opened(reads);
+    reads.opened();
+    it.shut = false;
+    village.place({ home: 'b', name: 'b', bot: true });
+    const outcome = await Promise.race([save().then(() => 'saved', () => 'failed'), new Promise((done) => setTimeout(done, 4000, 'nothing'))]);
+    check(outcome === 'failed' && hung === 1 && !real.values['v2.head'], `첫 저장이 ${outcome}`);
+    await save();
+    check(homes((await openStore(real)).data) === 'aold,b', homes((await openStore(real)).data));
+  });
+
   const ORCA = (more) => `{
     const on = {}; window.writes = [];
     window.orca = { on(event, handler) { on[event] = handler; if (event === 'workspace.changed') handler({ context: null }); }, host: { call: async () => ({ agents: [] }) },
@@ -219,6 +278,10 @@ export default (test, openPage) => {
     check(await page.evaluate(`!document.querySelector('.over section') && !!document.querySelector('.back')`), '카드가 게시판 위에 남습니다');
     await page.press('.back');
     check(await page.evaluate(`!!document.querySelector('[data-spot="board"]') && document.activeElement !== document.body`), '돌아오지 않거나 초점을 잃습니다');
+    await page.press('[data-spot="bed"]');
+    await page.evaluate(`(() => { const board = document.querySelector('[data-spot="board"]'); board.focus(); board.click(); })()`);
+    await page.key('Escape', 27);
+    check(await page.evaluate('document.activeElement.dataset.spot') === 'board', `게시판에서 돌아온 초점이 ${await page.evaluate('document.activeElement.dataset.spot')}`);
     return page;
   });
 
@@ -239,6 +302,28 @@ export default (test, openPage) => {
     await page.press('.undo button');
     check(await look(0) === before && !(await page.evaluate(`!!document.querySelector('.undo')`)), '되돌려지지 않습니다');
     check(await page.evaluate(`document.activeElement !== document.body`), '초점을 잃습니다');
+    return page;
+  });
+
+  test('"이 글로 바꾸기" 뒤 Enter를 또 눌러도 처음 모습으로 되돌릴 수 있고, 저절로 정한 모습은 되돌린 뒤에도 저절로 정한 것이다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, height: 500, still: true, before: sill({}) });
+    const first = async () => (await page.town()).residents[0];
+    await page.press('[data-tab="setup"]');
+    await page.press('.faces button:nth-child(2)');
+    await page.evaluate(`[...document.querySelectorAll('.page button')].find((b) => b.textContent.includes('모습 바꾸기')).click()`);
+    const card = await page.evaluate(`document.querySelector('textarea').value`);
+    await page.press('[data-tab="setup"]');
+    await page.press('.faces button:nth-child(1)');
+    await page.evaluate(`[...document.querySelectorAll('.page button')].find((b) => b.textContent.includes('모습 바꾸기')).click()`);
+    const before = await first();
+    await page.evaluate(`document.querySelector('textarea').value = ${JSON.stringify(card)}`);
+    for (let twice = 0; twice < 2; twice += 1) await page.evaluate(`{ const wear = document.querySelector('textarea + .foot button:last-child'); wear.focus(); wear.click(); }`);
+    check(JSON.stringify((await first()).look) !== JSON.stringify(before.look), '바뀌지 않았습니다');
+    check(await page.evaluate(`!!document.activeElement.closest('.undo')`), '초점이 되돌리기로 가지 않습니다');
+    await page.key('Enter', 13, '\r');
+    const after = await first();
+    check(JSON.stringify(after.look) === JSON.stringify(before.look), '처음 모습으로 돌아가지 않습니다');
+    check(before.chosen === undefined && after.chosen === undefined, '저절로 정한 모습이 직접 고른 것이 됩니다');
     return page;
   });
 

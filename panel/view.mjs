@@ -89,10 +89,12 @@ export function createView(root, on) {
     },
     closeCard() {
       if (!card) return;
-      const { from } = card;
+      const { from, node } = card;
+      const { activeElement: at } = document;
+      const elsewhere = at !== document.body && !node.contains(at); // something beside the card was pressed
       over.replaceChildren();
       card = null;
-      again(from).focus({ preventScroll: true });
+      if (!elsewhere) again(from).focus({ preventScroll: true });
     },
     // What was said a moment ago is not true any more.
     hush() { toast.hidden = true; },

@@ -57,17 +57,19 @@ export function paced(storage) {
 
 // Until the village is open, what could not be read is asked again, for as long as it takes: a failed read must never pass for
 // nothing being there. Only reads: a write may have been done though its answer was lost. An answer that comes too late is not heard.
-export function patient(storage) {
+// Later a read without an answer fails after most ms, and the save with it: otherwise no save after that one would ever begin.
+export function patient(storage, most = 15000) {
   let opening = true;
+  async function within(ms, asked) {
+    let late;
+    try { return await Promise.race([asked, new Promise((_, fail) => { late = setTimeout(() => fail(new Error('no answer')), ms); })]); } finally { clearTimeout(late); }
+  }
   const read = (method) => async (...args) => {
     for (let tries = 1; opening; tries += 1) {
-      let late;
-      try {
-        return await Promise.race([storage[method](...args), new Promise((_, fail) => { late = setTimeout(() => fail(new Error('no answer')), 5000); })]);
-      } catch (error) { if (error instanceof SyntaxError) throw error; } finally { clearTimeout(late); } // that one is torn, and stays so
+      try { return await within(5000, storage[method](...args)); } catch (error) { if (error instanceof SyntaxError) throw error; } // that one is torn, and stays so
       await wait(Math.min(5000, 1000 * tries));
     }
-    return storage[method](...args);
+    return within(most, storage[method](...args));
   };
   return { get: read('get'), keys: read('keys'), set: (...args) => storage.set(...args), delete: (...args) => storage.delete(...args), opened() { opening = false; } };
 }
@@ -379,6 +381,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         } else if (last.lost) take();
         const isThere = JSON.stringify(last.at) === JSON.stringify(last.head);
         if (isThere && same(job.parts, last.parts)) { done(); return; }
+        if (last.head) unsure = false; // the village of 0.1 is in this one, and older
         next = performance.now() + rest();
         began = Date.now();
         from = last.head;
@@ -392,6 +395,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
               if (tries < 3) await wait(1000);
               saved = await getHead(storage, 'village');
             }
+            if (saved == null && names.includes('village')) throw new Error('storage could not be read');
             if (saved != null && isOld(saved)) throw Object.assign(new Error('there was a village'), { saved });
             unsure = false;
           }

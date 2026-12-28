@@ -11,7 +11,7 @@ const PARTS = ['colour', 'head', 'face', 'eyes', 'top', 'role'];
 export function lookPage(ui, id) {
   const { name, look } = ui.state().people.find((bot) => bot.id === id);
   let now = { ...look };
-  let before = null; // the look that the text of a card took the place of
+  let before = null; // what the text of a card took the place of, see dress
   const picture = el('div', 'portrait');
   const paintIt = () => picture.replaceChildren(portrait(now, ui.width()));
   const values = {}; // part to the function that says what it is now
@@ -61,20 +61,21 @@ export function lookPage(ui, id) {
   function wear() {
     const given = lookOn(card.value);
     if (!given) { ui.say(t.badCard); return; }
-    before = { ...ui.state().people.find((bot) => bot.id === id).look };
     now = given;
-    ui.on.dress(id, now);
+    const was = ui.on.dress(id, now);
+    if (!before || cardOf(was.look) !== cardOf(now)) before = was; // the same text again changes nothing
     show();
     ui.redraw();
     ui.main.scrollTop = 0;
+    ui.main.querySelector('.undo button').focus({ preventScroll: true });
   }
   function worn() {
     const node = el('div', 'undo');
     node.setAttribute('role', 'status');
     node.append(el('span', '', t.worn), button('', t.undo, () => {
-      now = before;
+      now = { ...before.look };
+      ui.on.dress(id, now, before.chosen);
       before = null;
-      ui.on.dress(id, now);
       show();
       ui.redraw();
       ui.main.querySelector('.back').focus({ preventScroll: true });
