@@ -280,6 +280,20 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('이름이 글이 아닌 작업 공간이 있어도 나머지 봇이 모두 나온다', async () => {
+    const { default: activate } = await import('../worker/worker.mjs');
+    const asks = {};
+    const workspaces = [42, null, { a: 1 }, '별이'].map((name, i) => ({ id: `w${i}`, name, path: `C:/u/.orca/bots/bot-${i}`, hostId: 'local' }));
+    activate({ panels: { handle: (name, answer) => { asks[name] = answer; } }, storage: { get: async () => null, set: async () => {} }, host: { call: async () => ({ workspaces }) } }, async () => '{}', 'C:/u');
+    const { places, whole } = await asks.places();
+    check(whole && places.length === 4 && places.every(({ name }) => name === null || typeof name === 'string') && places[3].name === '별이', JSON.stringify(places));
+    const traits = await asks.traits({ homes: workspaces.map(({ id }) => id) });
+    check(Object.keys(traits).length === 4, `하는 일이 ${JSON.stringify(traits)}`);
+    const village = createVillage();
+    for (const { home, name, bot } of places) village.place({ home, name, bot });
+    check(village.people().length === 4, '창문이 빠집니다');
+  });
+
   test('팀 번호에 따옴표가 있어도 전구 안내를 누르면 그 팀으로 간다', async () => {
     const odd = 't"1';
     const page = await openPage('demo/index.html', { still: true, before: sill({ 1: [{ outcome: 'done', at: Date.now() - 60000, with: ['r2'], n: 1 }] }, { note: 1, teams: { [odd]: { roof: 0, name: '별팀' } } }).replace(/"id":"r([12])"/g, (_, i) => `"id":"r${i}","team":${JSON.stringify(odd)}`) });
@@ -288,5 +302,30 @@ export default (test, openPage) => {
     await page.evaluate(`[...document.querySelectorAll('.told')].find((b) => b.textContent.includes('별팀')).click()`);
     check(await page.evaluate(`document.querySelector('[data-tab="village"]').getAttribute('aria-current')`) === 'page', '마을로 가지 않습니다');
     return page;
+  });
+
+  test('겹쳐 저장한 편지 기억은 늦게 끝난 옛 저장이 새것을 덮지 않고, 저장이 대답하지 않아도 편지는 온다', async () => {
+    const { createLetters } = await import('../worker/letters.mjs');
+    const chat = (id) => `orca_session_id:${id}`;
+    const row = (n) => ({ sequence: n, id: `m${n}`, type: 'question', from_handle: chat('a'), to_handle: chat('b'), created_at: new Date(T + n * 1000).toISOString(), payload: null });
+    const messages = [row(1)];
+    const run = async (args) => JSON.stringify({ result: args[0] === 'agent' ? { agents: [{ orcaSessionId: 'a', worktreeId: 'A' }, { orcaSessionId: 'b', worktreeId: 'B' }] } : { messages: [...messages].reverse() } });
+    let saved = null;
+    const held = [];
+    const letters = createLetters(run, Date.now, { get: async () => null, set: (value) => new Promise((done) => { held.push(() => { saved = structuredClone(value); done(); }); }) });
+    const soon = (promise) => Promise.race([promise.then((list) => list.length), new Promise((done) => setTimeout(done, 300, 'late'))]);
+    const first = letters();
+    await new Promise((done) => setTimeout(done, 20));
+    messages.push(row(2));
+    const second = letters();
+    await new Promise((done) => setTimeout(done, 20));
+    for (let i = held.length - 1; i >= 0; i -= 1) held.splice(i, 1)[0](); // the last one first
+    for (let i = 0; i < 5; i += 1) { await new Promise((done) => setTimeout(done, 10)); held.shift()?.(); }
+    await Promise.all([first, second]);
+    await new Promise((done) => setTimeout(done, 20));
+    held.shift()?.();
+    check(saved.questions.length === 2, `질문이 ${saved.questions.length}개 남습니다`);
+    messages.push(row(3));
+    check(await soon(letters()) === 3 && await soon(letters()) === 3, '저장을 기다리느라 편지가 오지 않습니다');
   });
 };

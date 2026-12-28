@@ -72,7 +72,17 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
     return true;
   };
   // Only ids. If they cannot be kept, the mail is read all the same.
+  let keeping = false;
+  let again = false;
+  // One after another, or an older save that takes long would land on a newer one.
   async function keep() {
+    again = true;
+    if (keeping) return;
+    keeping = true;
+    while (again) { again = false; await keepNow(); }
+    keeping = false;
+  }
+  async function keepNow() {
     const [chats, questions, leads] = [youngest(homes), youngest(asked).map(([id, { from, to }]) => [id, from, to]), youngest(runs)];
     const text = JSON.stringify([chats, questions, leads]);
     if (text === written) return;
@@ -105,7 +115,7 @@ export function createLetters(run, now = Date.now, kept = { get: async () => nul
     }
     const known = rows.filter(({ from, to }) => homes.has(from) && homes.has(to))
       .map(({ n, id, from, to, kind, at, of }) => ({ n, id, from: homes.get(from), to: homes.get(to), kind, at, ...(kind === 'answer' && { of }) }));
-    if (recalled) await keep(); // this forgets the oldest chats
+    if (recalled) keep(); // this forgets the oldest chats. The mail does not wait for the save
     for (const [chat, at] of strangers) if (now() - at >= AGAIN) strangers.delete(chat);
     return known;
   };

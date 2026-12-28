@@ -31,7 +31,7 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
   orca.panels.handle('places', async () => {
     const { workspaces: list, truncated } = await orca.host.call('workspace.list', { includeStatus: true });
     const workspaces = list.filter((one) => [one?.id, one?.path].every((word) => typeof word === 'string' && word.trim()));
-    const all = workspaces.map(({ id, name, path, status, hostId }) => ({ home: id, name, bot: BOT_HOME.test(path), near: (hostId ?? 'local') === 'local', state: status?.state }));
+    const all = workspaces.map(({ id, name, path, status, hostId }) => ({ home: id, name: typeof name === 'string' ? name : null, bot: BOT_HOME.test(path), near: (hostId ?? 'local') === 'local', state: status?.state }));
     const bots = all.some(({ bot }) => bot);
     // here: worth a window from the start. Without any bot that is every agent, also one that is done.
     return { whole: !truncated && workspaces.length === list.length, places: all.map(({ state, ...place }) => ({ ...place, here: place.bot || ['working', 'permission', ...(bots ? [] : ['done'])].includes(state) })) };
@@ -40,7 +40,7 @@ export default function activate(orca, run = orcaCommand, user = homedir()) {
     const { workspaces } = await orca.host.call('workspace.list');
     // Only the own folder of a bot of this user on this computer. A project is nobody's business, whatever its folders are called.
     const mine = workspaces.filter(({ id, path: folder, hostId }) => homes.includes(id) && isMine(folder) && (hostId ?? 'local') === 'local');
-    return Object.fromEntries(await Promise.all(mine.map(async ({ id, name, path: folder }) => [id, await traitsIn(folder, name)])));
+    return Object.fromEntries(await Promise.all(mine.map(async ({ id, name, path: folder }) => [id, await traitsIn(folder, typeof name === 'string' ? name : '')])));
   });
   orca.panels.handle('letters', async () => {
     try { return await letters(); } catch (error) {
