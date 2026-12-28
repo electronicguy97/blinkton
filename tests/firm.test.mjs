@@ -175,6 +175,23 @@ export default (test, openPage) => {
     await newer.close();
   });
 
+  test('패널이 아무리 좁아져도 마을 배치가 끝난다', async () => {
+    const { village } = await import('../panel/art/road.mjs');
+    const lots = [{ id: 'garden', full: true }, { id: 'tree', full: true }, { id: 'market', next: true }];
+    const teams = [{ id: 't1', name: '팀', roof: 0, members: ['r1', 'r2', 'r3'] }];
+    const slice = Array.prototype.slice;
+    let left = 0;
+    lots.slice = function limited(...args) { left -= 1; if (left < 0) throw new Error('끝나지 않습니다'); return slice.apply(this, args); };
+    for (let width = 1; width <= 175; width += 1) for (const homes of [[[], []], [teams, ['r4', 'r5']]]) {
+      left = 10;
+      const { rows, height } = village(...homes, width, lots);
+      check(rows.filter(({ kind }) => kind === 'places').flatMap((row) => row.lots).length === 3 && Number.isFinite(height), `폭 ${width}: 자리가 빠집니다`);
+    }
+  });
+
+  const sill = (notes, more = {}) => `localStorage.village ??= JSON.stringify({ version: 1, next: 7, seen: {}, cleared: 0, residents: ${JSON.stringify(['대장', '별이', '망치', '도장이', '까치', '훈장님'].map((name, i) => ({ id: `r${i + 1}`, home: `home-${i}`, name, bot: true, notes: notes[i + 1] ?? [] })))}, ...${JSON.stringify(more)} });`;
+  const focused = (page) => page.evaluate(`(() => { const a = document.activeElement; const { top, bottom } = a.getBoundingClientRect(); const main = document.querySelector('.page').getBoundingClientRect(); return [a.className, top < main.bottom && bottom > main.top].join(); })()`);
+
   test('모두 치우기를 되돌리면 초점이 화면에 보이는 첫 쪽지로 가고, Enter를 또 눌러도 다시 치워지지 않는다', async () => {
     const at = Date.now() - 5 * 60000;
     const page = await openPage('demo/index.html', { width: 219, height: 500, still: true, before: sill(Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [i, [{ outcome: 'failed', at }, { outcome: 'done', at }]]))) });

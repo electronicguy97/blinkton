@@ -9,7 +9,7 @@ const G = (z, e) => ({ z, e });
 //   { kind: 'square' | 'street' | 'places' | 'empty', y, h, pave: y of its pavement, side: where the steps from above come down }
 //   street: houses, places: at: [x of each place], lots. homes: bot id to { x, y, row, house }
 export function village(teams, alone, width, lots) {
-  const old = layout(teams, alone, width); const per = Math.floor((width - STEP) / PLACE_W); // two places in a row at 219px, three at 350px
+  const old = layout(teams, alone, width); const per = Math.max(1, Math.floor((width - STEP) / PLACE_W)); // two places in a row at 219px, three at 350px
   const waiting = []; for (let i = 0; i < lots.length; i += per) waiting.push(lots.slice(i, i + per));
   const rows = [{ kind: 'square', h: SQUARE }]; const places = () => { if (waiting.length) rows.push({ kind: 'places', lots: waiting.shift(), h: PLACE_H }); };
   old.streets.forEach((street, i) => { rows.push({ kind: 'street', street, h: i ? street.h : street.h - 10 }); places(); });
