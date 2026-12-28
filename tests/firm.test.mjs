@@ -48,4 +48,40 @@ export default (test, openPage) => {
     const plain = createVillage({ version: 2, next: 2, seen: {}, cleared: 0, residents: [{ id: 'r1', home: 'a', name: 'a', notes: [{ outcome: 'failed', at: T, pane: 'p' }, { outcome: 'done', from: T, at: T + 9, count: 3, pane: 'p' }] }] });
     check(plain.readBy('r1', 'p').length === 2, '한 대화의 쪽지가 치워지지 않습니다');
   });
+
+  test('닫힌 사이 끝난 지 오래된 일의 쪽지는 처음 받은 때부터 이틀 동안 남고, 다시 열어도 늘어나거나 두 번 세지 않는다', async () => {
+    const storage = memory();
+    const now = T + 10 * DAY;
+    const open = async () => { const store = await openStore(storage, undefined, () => 0); const village = logged(createVillage(store.data)); return { village, save: () => store.save(village.data, { log: village }) }; };
+    const first = await open();
+    first.village.place({ home: 'a', name: 'a', bot: true });
+    for (const key of ['one', 'two']) first.village.agent({ home: 'a', key, pane: key, state: 'work', since: T, at: T }, false, T);
+    await first.save();
+    const list = [{ key: 'one', state: 'done', since: T + DAY, at: T + DAY }, { key: 'two', state: 'done', since: now - 10 * 60000, at: now - 10 * 60000 }];
+    for (const [later, left] of [[0, 2], [DAY, 2], [2 * DAY - 9 * 60000, 1], [2 * DAY, 0]]) {
+      const { village, save } = await open();
+      village.roster('a', list, now + later);
+      village.collect(now + later);
+      check(village.notes('r1').length === left, `${later / HOUR}시간 뒤 쪽지가 ${village.notes('r1').length}장`);
+      check(village.data.cleared === 2 - left, `치운 쪽지가 ${village.data.cleared}장`);
+      await save();
+    }
+    // Another panel that hears the same makes no second note.
+    const [a, b] = [await open(), await open()];
+    for (const { village, save } of [a, b]) { village.roster('a', list, now + 3 * DAY); await save(); }
+    check((await open()).village.notes('r1').length === 0 && (await open()).village.data.cleared === 2, '두 번 셉니다');
+  });
+
+  test('같은 목록을 되풀이해 들어도 기억하는 변화가 쌓이지 않는다', () => {
+    let told = 0;
+    const plain = createVillage();
+    const { roster } = plain;
+    plain.roster = (...args) => { told += 1; return roster.apply(plain, args); };
+    const village = logged(plain);
+    village.place({ home: 'a', name: 'a', bot: true });
+    for (let n = 0; n < 50; n += 1) village.roster('a', [{ key: 'one', state: 'work', since: T, at: T }], T + n);
+    told = 0;
+    village.adopt({ version: 2, next: 1, seen: {}, cleared: 0, residents: [], visit: { lots: [], asks: 0 } }, []);
+    check(told === 1, `${told}번 다시 합니다`);
+  });
 };

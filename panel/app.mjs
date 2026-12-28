@@ -180,7 +180,9 @@ export async function startApp(root, source, bridge) {
     settings.again();
     store.save(village.data, { look, log }).then(() => saved(true), () => saved(false));
   }
-  const report = Object.fromEntries(['agent', 'roster', 'place', 'only', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
+  const report = Object.fromEntries(['place', 'only', 'gone', 'letters'].map((name) => [name, changing((...args) => village[name](...args))]));
+  report.agent = changing((event) => village.agent(event, false, Date.now()));
+  report.roster = changing((home, agents) => village.roster(home, agents, Date.now()));
   const { letters } = report;
   report.letters = (list) => { told = true; letters(list); };
   report.lost = (is) => { if (lost !== is) { lost = is; draw(); } };

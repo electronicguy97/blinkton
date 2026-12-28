@@ -183,19 +183,20 @@ export function createVillage(data = emptyVillage()) {
 
   // A bot can end a hundred works in a day. Those that end alike within an hour are one note.
   // A note is never changed, only replaced: the owner may be reading it. n: its number, the same as long as it is there.
-  function write(resident, outcome, reported, pane, mark) {
+  function write(resident, outcome, reported, pane, mark, time) {
     const { notes } = resident;
     const work = [mark, reported, ...(pane ? [pane] : [])];
+    const got = time - reported > STRETCH && { got: time }; // it ended while nobody looked: the dog waits from now on
     const last = notes.at(-1);
     const from = last?.from ?? last?.at;
     let written;
     if (last?.outcome === outcome && !last.counted && (!spoiled(outcome) || (last.pane ?? null) === (pane ?? null)) && // what failed is looked at chat by chat
       reported >= from && reported - from < STRETCH) {
       const later = reported >= last.at ? { at: reported, ...(pane && { pane }) } : {}; // the chat is the one that ended last
-      written = { ...last, from, count: (last.count ?? 1) + 1, ...later, works: [...(last.works ?? []), work].slice(-WORKS) };
+      written = { ...last, ...got, from, count: (last.count ?? 1) + 1, ...later, works: [...(last.works ?? []), work].slice(-WORKS) };
       notes[notes.length - 1] = written;
     } else {
-      written = numbered({ outcome, at: reported, ...(pane && { pane }), works: [work] });
+      written = numbered({ outcome, at: reported, ...(pane && { pane }), ...got, works: [work] });
       notes.push(written);
       notes.sort((a, b) => a.at - b.at); // one can be told late
     }
@@ -220,7 +221,7 @@ export function createVillage(data = emptyVillage()) {
     const helped = both(a.with, b.with);
     const same = pane && pane === a.pane ? { pane } : (a.pane || pane || a.mixed) && { mixed: true }; // of two chats: none
     const works = [...(a.works ?? []), ...(b.works ?? [])].slice(-WORKS);
-    notes[notes.indexOf(b)] = numbered({ ...rest, ...same, from: a.from ?? a.at, count: (a.count ?? 1) + (b.count ?? 1), works, ...(helped.length && { with: helped }) });
+    notes[notes.indexOf(b)] = numbered({ ...rest, ...((a.got || b.got) && { got: Math.max(a.got ?? 0, b.got ?? 0) }), ...same, from: a.from ?? a.at, count: (a.count ?? 1) + (b.count ?? 1), works, ...(helped.length && { with: helped }) });
     notes.splice(notes.indexOf(a), 1);
   }
 
@@ -259,7 +260,7 @@ export function createVillage(data = emptyVillage()) {
 
   // One finished work counts once, however often it is reported and even when the village was closed meanwhile.
   // since: when the agent entered this state, null when not told. at: when that was reported.
-  function finish({ home, key, state, since, at: reported, outcome = null, pane }, listed) {
+  function finish({ home, key, state, since, at: reported, outcome = null, pane }, listed, time) {
     const before = data.seen[key];
     const { notes } = at(home);
     const blank = notes.filter((note) => !note.outcome);
@@ -292,7 +293,7 @@ export function createVillage(data = emptyVillage()) {
           notes.splice(notes.indexOf(unsure), 1, ...(left ? [{ ...left, ...numbered({}) }] : []));
         }
         if (unread) data.put = data.put.map((one) => (one === `${mark}?` ? mark : one));
-        if (!unread && !unsure.counted) write(at(home), outcome, reported, pane, mark);
+        if (!unread && !unsure.counted) write(at(home), outcome, reported, pane, mark, time);
         else if (unsure || spoiled(outcome)) { // put away and counted already, but nobody has read what went wrong
           notes.push(numbered({ outcome, at: reported, ...(pane && { pane }), counted: true, works: [[mark, reported, ...(pane ? [pane] : [])]] }));
           notes.sort((a, b) => a.at - b.at);
@@ -314,7 +315,7 @@ export function createVillage(data = emptyVillage()) {
     // An older one that is told once more changes nothing.
     if (!isOlder && (isSame || isNew || !before)) keep(run, { ...told, listed: listed && (!before || (isSame && end.listed)), unknown: !outcome && (isNew || (isSame && end.unknown)) });
     if (!isNew || outcome === 'superseded') return;
-    write(at(home), outcome, reported, pane, mark);
+    write(at(home), outcome, reported, pane, mark, time);
     happen(data, { type: 'work.ended', bot: at(home).id, outcome: outcome ?? 'unknown', at: reported });
   }
 
@@ -374,18 +375,19 @@ export function createVillage(data = emptyVillage()) {
     // An agent changed: { home, key, state: 'work' | 'wait' | 'done', since, at,
     //   pane: where the agent is in Orca, if told,
     //   outcome: 'done' | 'failed' | 'stopped' | 'superseded' (the owner went on in the same work) | null (not known) }
-    agent(event, listed = false) {
+    // time: when this is heard, which can be long after.
+    agent(event, listed = false, time = undefined) {
       if (!at(event.home)) moveIn(event.home);
       if (event.state === 'wait' && now.get(event.key)?.state !== 'wait') happen(data, { type: 'bot.waits', bot: at(event.home).id, at: event.since ?? event.at });
       now.set(event.key, { home: event.home, state: event.state, since: event.since, pane: event.pane ?? now.get(event.key)?.pane });
-      finish(event, listed);
+      finish(event, listed, time);
     },
     // Everything that runs in a home right now, in the same shape. Whatever is not in it has ended.
-    roster(home, agents) {
+    roster(home, agents, time) {
       const before = new Map(now);
       const listed = new Set(agents.map(({ key }) => key));
       for (const [key, agent] of now) if (agent.home === home && !listed.has(key)) now.delete(key);
-      for (const agent of agents) this.agent({ ...agent, home, pane: before.get(agent.key)?.pane }, true);
+      for (const agent of agents) this.agent({ ...agent, home, pane: before.get(agent.key)?.pane }, true, time);
     },
     // Everything bots sent each other lately, oldest first, the same ones again each time:
     // [{ n, id, from, to, kind: 'ask' | 'hand' (nothing comes back) | 'answer', at, of }]
@@ -556,8 +558,11 @@ export function createVillage(data = emptyVillage()) {
     // The dog takes along what went well, or nobody knows how, and is old. The village grows as if the owner had put it away.
     // What failed stays until somebody looks at it.
     collect(time = Date.now()) {
-      const list = this.keepsake(data.residents.map(({ id, notes }) => [id, notes.filter(({ outcome, at: ended, counted }) => !spoiled(outcome) && !counted && time - ended >= OLD)]).filter(([, notes]) => notes.length));
-      if (!list.length) return;
+      const list = this.keepsake(data.residents.map(({ id, notes }) => [id, notes.filter(({ outcome, at: ended, got = 0, counted }) => !spoiled(outcome) && !counted && time - Math.max(ended, got) >= OLD)]).filter(([, notes]) => notes.length));
+      if (!list.length) {
+        if (data.greet === true) delete data.greet; // there is nothing to tell about, and later it would be no news
+        return;
+      }
       const n = list.reduce((sum, [, notes]) => sum + notes.length, 0);
       const before = shownOf(data);
       for (const [id, notes] of list) this.clear(id, notes, time);

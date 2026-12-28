@@ -26,7 +26,7 @@ export function logged(village) {
   const has = (home) => village.data.residents.some((resident) => resident.home === home);
   function note(name, args) {
     const { notes: _, ...person } = (name === 'agent' && args[0].state === 'done' && village.data.residents.find(({ home }) => home === args[0].home)) || {};
-    const same = OVER.includes(name) ? JSON.stringify(name === 'letters' ? [name] : [name, args]) : null;
+    const same = OVER.includes(name) ? JSON.stringify(name === 'letters' ? [name] : [name, name === 'roster' ? args.slice(0, 2) : args]) : null;
     let known = !HOMES.includes(name) || has(homeOf(args));
     if (same) changes = changes.filter((other) => { if (other.same === same && !other.kept) known &&= other.known; return other.same !== same; });
     changes.push({ n: next, name, args: structuredClone(args), same, known, person: person.id ? structuredClone(person) : null, heads: new Set() }); // the notes that were read change when they are put away

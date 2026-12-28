@@ -54,7 +54,7 @@ const texts = listOf(text);
 const work = (value) => Array.isArray(value) && text(value[0]) && number(value[1]) && maybe(text)(value[2]);
 
 const NOTE = fields({
-  at: only(number), from: only(number), n: only(whole), count: only((n) => whole(n) && n > 1), pane: only(text), outcome: only(maybe(text)), with: texts,
+  at: only(number), from: only(number), got: only(number), n: only(whole), count: only((n) => whole(n) && n > 1), pane: only(text), outcome: only(maybe(text)), with: texts,
   works: only((list) => Array.isArray(list) && list.length > 0 && list.every(work)), mixed: only((is) => is === true), counted: only((is) => is === true),
 });
 // 0.1 could keep one without its time.
