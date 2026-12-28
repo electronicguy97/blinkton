@@ -379,9 +379,9 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
           for (const check of [last.head.check, ...last.head.past]) mine.add(check);
           take();
         } else if (last.lost) take();
+        if (last.head) unsure = false; // the village of 0.1 is in this one, and older
         const isThere = JSON.stringify(last.at) === JSON.stringify(last.head);
         if (isThere && same(job.parts, last.parts)) { done(); return; }
-        if (last.head) unsure = false; // the village of 0.1 is in this one, and older
         next = performance.now() + rest();
         began = Date.now();
         from = last.head;

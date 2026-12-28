@@ -171,6 +171,23 @@ export default (test, openPage) => {
     }
   });
 
+  test('바뀐 것 없이 새 마을을 찾기만 했어도, 저장본이 모두 깨진 뒤 0.1의 옛 마을로 돌아가지 않는다', async () => {
+    const real = memory({ village: structuredClone(V1) });
+    const first = await opened(real);
+    first.village.place({ home: 'b', name: 'b', bot: true });
+    await first.save();
+    const it = closing(real);
+    const store = await openStore(it.storage, undefined, () => 0);
+    const village = logged(createVillage(store.data));
+    it.shut = false;
+    await store.save(village.data, { log: village, look: true });
+    check(homes(village.data) === 'aold,b', homes(village.data));
+    for (const key of Object.keys(real.values)) if (key.startsWith('v2.')) real.values[key] = {};
+    village.call('r1', 'NEW');
+    await store.save(village.data, { log: village });
+    for (const data of [village.data, (await openStore(real)).data]) check(homes(data) === 'aNEW,b', homes(data));
+  });
+
   for (const broken of [undefined, {}]) test(`머리가 ${broken ? '깨지고' : '없고'} 잠깐 읽지 못해 빈 마을로 시작했어도, 남은 저장본을 새 마을이 가리지 않는다`, async () => {
     const real = memory();
     const first = await opened(real);
