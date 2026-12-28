@@ -12,6 +12,7 @@ export const WORDS = {
     tabs: { village: 'Village', notes: 'Notes', mail: 'Mail', setup: 'Setup' },
     badge: { wait: (n) => `${count(n, 'bot')} waiting for you`, note: (n) => `${count(n, 'bot')} with new notes` },
     hello: 'Open a bot or an agent in Orca and it moves in here.',
+    looking: 'Looking for your bots…',
     howTo: 'Clear notes and the village grows. Press the flower plots on the square to plant flowers.',
 
     urgentLabel: (name, time) => `${name} has waited ${time}. Open chat`,
@@ -242,6 +243,7 @@ export const WORDS = {
     mended: 'Part of your village couldn’t be read. Something may be missing.',
     startedAnew: 'Your village couldn’t be read, so a new one began. The old data is kept.',
     lost: 'Couldn’t check the mail between bots.',
+    unlisted: 'Couldn’t get the list of your bots. Trying again soon.',
     notOpened: 'Couldn’t open that chat.',
     opening: 'Opening your village…',
     broken: 'Couldn’t open the village. Close the panel and open it again. Your village is safe.',
@@ -252,6 +254,7 @@ export const WORDS = {
     badge: { wait: (n) => `답을 기다리는 봇 ${n}`, note: (n) => `새 쪽지가 있는 봇 ${n}` },
     hello: 'Orca에서 봇이나 에이전트를 열면 여기에 집이 생깁니다.',
     howTo: '쪽지를 치우면 마을이 자랍니다. 광장 화단을 누르면 꽃을 심을 수 있습니다.',
+    looking: '봇을 찾는 중입니다.',
 
     urgentLabel: (name, time) => `${name}, ${time} 기다림. 대화 열기`,
     square: '광장',
@@ -482,6 +485,7 @@ export const WORDS = {
     startedAnew: '마을을 읽지 못해 새로 시작했습니다. 옛 자료는 남겨 두었습니다.',
     lost: '봇끼리 오간 편지를 확인하지 못했습니다.',
     notOpened: '이 봇의 대화를 열지 못했습니다.',
+    unlisted: '봇 목록을 읽지 못했습니다. 곧 다시 읽습니다.',
     opening: '마을을 여는 중입니다.',
     broken: '마을을 열지 못했습니다. 패널을 닫았다가 다시 열어 주세요. 저장된 마을은 그대로 있습니다.',
   },

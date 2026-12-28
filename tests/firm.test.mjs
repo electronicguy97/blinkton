@@ -187,4 +187,26 @@ export default (test, openPage) => {
     check((await page.town()).residents.every(({ notes }) => notes.length === 2), '다시 치워집니다');
     return page;
   });
+
+  test('봇 목록을 기다리는 동안에는 찾는 중이라고 하고, 목록이 비었을 때만 열어 보라고 한다', async () => {
+    const page = await openPage('panel/index.html', { width: 219, still: true, before: LINKED('window.places = () => new Promise((done) => { window.answer = done; });') });
+    await page.until('!!window.answer', '묻지 않습니다');
+    check((await page.text('.hello')).includes('찾는 중'), `기다리는 동안 "${await page.text('.hello')}"`);
+    await page.evaluate('answer({ places: [], whole: true })');
+    await page.until(`document.querySelector('.hello').textContent.includes('열면')`, '빈 목록을 받고도 찾는 중이라고 합니다');
+    return page;
+  });
+
+  test('봇 목록을 읽지 못하면 편지를 읽어도 그렇다고 알리고, 읽으면 알림이 사라진다', async () => {
+    const page = await openPage('panel/index.html', { width: 219, still: true, before: LINKED(`window.shut = true; window.places = async () => { if (shut) throw new Error('no'); return { places: [{ home: 'a', name: '별이', bot: true, near: true, here: true }], whole: true }; };`) });
+    await page.until(`document.querySelector('.troubles').textContent.includes('봇 목록')`, '알리지 않습니다');
+    await new Promise((done) => setTimeout(done, 400));
+    check((await page.text('.troubles')).includes('봇 목록') && !(await page.text('.troubles')).includes('편지'), `편지를 읽은 뒤 "${await page.text('.troubles')}"`);
+    await page.noSideScroll('봇 목록 알림');
+    await page.evaluate('shut = false; minutes.forEach((job) => job())');
+    await page.until(`!document.querySelector('.trouble') && !!document.querySelector('.home')`, '읽은 뒤에도 알림이 남습니다');
+    await page.evaluate('shut = true; minutes.forEach((job) => job())');
+    await page.until(`document.querySelector('.troubles').textContent.includes('봇 목록')`, '나중에 읽지 못한 것은 알리지 않습니다');
+    return page;
+  });
 };

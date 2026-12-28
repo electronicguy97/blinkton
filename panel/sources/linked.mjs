@@ -90,7 +90,7 @@ export function linkedSource(orca) {
         wait();
       }
 
-      await places().catch(() => report.lost(true));
+      await places().catch(() => {});
       timer = setTimeout(look, 0);
       whileSeen(() => { // a new bot, a new name. Runs a command only when the last one failed.
         if (failed) soon(); else if (waits && Date.now() - looked >= WAITING) wait();
