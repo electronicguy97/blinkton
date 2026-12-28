@@ -80,15 +80,24 @@ export default (test, openPage) => {
     return page;
   });
 
-  const opened = async (storage, empty) => { const store = await openStore(storage, undefined, () => 0, undefined, empty); const village = logged(createVillage(store.data)); return { village, save: () => store.save(village.data, { log: village }) }; };
-  for (const name of ['village', 'v2.save.7']) test(`값이 null인 ${name} 칸만 남아 있으면 한동안 다시 읽어 본 뒤에는 새 마을이 저장된다`, async () => {
+  const opened = async (storage) => { const store = await openStore(storage, undefined, () => 0); const village = logged(createVillage(store.data)); return { village, save: () => store.save(village.data, { log: village }) }; };
+  for (const name of ['village', 'v2.save.7']) test(`${name} 칸이 거듭 null이어도 빈 칸이라고 믿고 새 마을로 가리지 않는다`, async () => {
     const real = memory({ [name]: null });
-    const { village, save } = await opened(real, 500);
+    const { village, save } = await opened(real);
     village.place({ home: 'b', name: 'b', bot: true });
-    check(await save().then(() => false, () => true) && !real.values['v2.head'], '한 번 보고 빈 칸이라고 믿습니다');
+    for (let i = 0; i < 4; i += 1) check(await save().then(() => false, () => true) && !real.values['v2.head'] && real.values[name] === null, '빈 칸이라고 믿습니다');
+  });
+
+  test('다른 칸은 다 읽히는데 옛 마을의 칸만 거듭 읽히지 않다가 되살아나도 옛 마을과 새 봇이 모두 남는다', async () => {
+    const real = memory({ village: { version: 1, next: 2, seen: {}, cleared: 123, residents: [{ id: 'r1', home: 'a', name: 'a', notes: [] }] } });
+    let shut = true;
+    const { village, save } = await opened({ ...real, get: async (key) => (shut && key === 'village' ? null : real.get(key)) });
+    village.place({ home: 'b', name: 'b', bot: true });
+    for (let i = 0; i < 3; i += 1) check(await save().then(() => false, () => true) && !real.values['v2.head'], '읽지 못한 마을을 가립니다');
+    shut = false;
     await save();
-    check(real.values['v2.head'] && real.values[name] === null, '저장되지 않거나 남아 있던 칸을 건드립니다');
-    check((await openStore(real)).data.residents.map(({ home }) => home).join() === 'b', '저장한 마을이 열리지 않습니다');
+    const { data } = await openStore(real);
+    check(data.residents.map(({ home }) => home).join() === 'a,b' && data.cleared === 123, `${data.residents.map(({ home }) => home)}, ${data.cleared}`);
   });
 
   test('저장소가 다 null이라고 하는 동안에는 얼마나 오래되어도 빈 칸이라고 믿지 않는다', async () => {
@@ -97,7 +106,7 @@ export default (test, openPage) => {
     let shut = true;
     let listed = false; // as soon as the names were told nothing can be read any more
     const storage = { ...real, get: async (key) => (shut || listed ? null : real.get(key)), keys: async () => { if (shut) return []; listed = Boolean(real.values.block); return real.keys(); } };
-    const { village, save } = await opened(storage, 0);
+    const { village, save } = await opened(storage);
     shut = false;
     real.values.block = true;
     village.place({ home: 'b', name: 'b', bot: true });
@@ -139,7 +148,7 @@ export default (test, openPage) => {
       if (seed % 3 === 1) for (const key of Object.keys(real.values)) if (key.startsWith('v2.notes.')) real.values[key] = 'broken';
       let shut = true; // while it opens
       const fails = () => shut || chance() < .2 + (seed % 5) * .15;
-      const { village, save } = await opened({ ...real, get: async (key) => (fails() ? null : real.get(key)), keys: async () => (fails() ? [] : real.keys()) }, 1);
+      const { village, save } = await opened({ ...real, get: async (key) => (fails() ? null : real.get(key)), keys: async () => (fails() ? [] : real.keys()) });
       shut = false;
       village.place({ home: 'b', name: 'b', bot: true });
       const end = Date.now() + 12000;
@@ -167,16 +176,6 @@ export default (test, openPage) => {
       const homes = data.residents.map(({ home, nick }) => `${home}${nick ?? ''}`).sort().join();
       check(homes === 'a별명,b' && data.mended?.how === 'some' && old.every((key) => key in real.values), `${times}번 읽히지 않은 뒤 ${homes}, ${JSON.stringify(data.mended)}`);
     }));
-  });
-
-  test('칸 하나가 null인 동안 저장소가 통째로 읽히지 않은 적이 있으면 기다린 시간을 처음부터 다시 센다', async () => {
-    const real = memory({ village: null });
-    let shut = false;
-    const { village, save } = await opened({ ...real, get: async (key) => (shut ? null : real.get(key)), keys: async () => (shut ? [] : real.keys()) }, 500);
-    village.place({ home: 'b', name: 'b', bot: true });
-    for (const closed of [false, true, false]) { shut = closed; check(await save().then(() => false, () => true) && !real.values['v2.head'], '장애가 낀 시간까지 셉니다'); }
-    await save();
-    check(real.values['v2.head'], '다시 센 뒤에도 저장되지 않습니다');
   });
 
   test('팀의 이름이 __proto__나 constructor여도 공용 객체가 바뀌지 않는다', () => {

@@ -21,7 +21,6 @@ const STRAY = 6; // times as long for what belongs to no save, which another pan
 const mostSpare = (pages, lost = 0) => Math.max(0, Math.min(30, 120 - 3 * pages - lost));
 const mostLost = (pages) => Math.max(0, 140 - 3 * pages); // and so many that could not be read, or there would be no room to save
 const SLOW = 60; // ms. While a head was looked at and written for so long another panel may have saved, and it says so after 80.
-const EMPTY = 60000; // ms something that is there has to be null for, until it is believed that null was saved
 const PAST = 60; // so many saves before a head are told in it
 
 // A large save can take many bridge messages even with a second between saves. What Orca turned away because there were too
@@ -222,22 +221,19 @@ const RACED = new Error('another panel saved meanwhile');
 const OVER = new Error('another panel was written over');
 const PARTLY = new Error('a part of the village can be read again');
 
-// What stands under these names, though no village was found. Orca answers null both when it cannot read its file and when null
-// was saved. It reads one file as a whole at every call, so when that page can be read the rest was read as well. Out: { found, nulls: whether the rest was null three times, while the page written just now could be read before and after }
-async function look(storage, names, witness) {
+// What stands under these names, though no village was found. Orca answers null when it cannot read its file, and nothing tells
+// that from a null that was saved. So what is there and stays null is never taken for empty, however long: Blinkton saves no null.
+async function look(storage, names) {
   const found = new Map();
   const left = () => names.filter((name) => !found.has(name));
-  let sure = 0;
   for (let tries = 1; tries <= 3 && left().length; tries += 1) {
     if (tries > 1) await wait(1000);
-    const first = await getHead(storage, witness);
     for (const name of left()) {
       const value = await getHead(storage, name);
       if (value != null) found.set(name, value);
     }
-    if (first != null && await getHead(storage, witness) != null) sure += 1;
   }
-  return { found, nulls: left().length > 0 && sure === 3 };
+  return found;
 }
 
 // before: called with the head before it is written, for the reply may be lost.
@@ -296,7 +292,7 @@ async function write(storage, last, parts, retire, jump, before) {
 
 // jump: a panel can be open in two places. Revisions that jump by chance keep one from writing into the pages of the other.
 // rest: ms between two saves. A save takes about 17 calls, so with less than this many in a row would have to wait for long.
-export async function openStore(bridge, jump = () => Math.floor(Math.random() * 1e6), rest = () => 1800, spare = SPARE, empty = EMPTY) {
+export async function openStore(bridge, jump = () => Math.floor(Math.random() * 1e6), rest = () => 1800, spare = SPARE) {
   const storage = paced(bridge);
   const retired = new Map(); // save or page to when it goes away, unless a save that stays needs it
   const retire = (names) => { for (const name of names) if (!retired.has(name)) retired.set(name, performance.now() + spare); };
@@ -318,7 +314,6 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   let unread = last.lost;
   let lost = unread && 'some';
   let unsure = false; // whether no village was found. Orca says the same when it cannot read its file, so that is looked at once more.
-  let nulls = null; // since when what is there was null at every look
   if (!data) {
     let saved = await getHead(storage, 'village');
     for (let tries = 2; tries && saved != null && !isOld(saved); tries -= 1) { await wait(1000); saved = await getHead(storage, 'village'); }
@@ -386,8 +381,6 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
     take();
     let began;
     let from;
-    const since = nulls;
-    nulls = null; // a save that fails for another reason begins the wait anew
     for (let tries = job.log ? 6 : 3; ; tries -= 1) {
       try {
         // A failed call may have reached storage before its reply was lost.
@@ -408,26 +401,23 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         next = performance.now() + rest();
         began = Date.now();
         from = last.head;
-        last = await write(storage, last, job.parts, retire, jump, async ({ check, pages }) => {
+        last = await write(storage, last, job.parts, retire, jump, async ({ check }) => {
           // Before the head, which would hide that village. A list of keys has the pages written just now, or it could not be read.
           if (unsure) {
             const names = await storage.keys();
             if (!names.length) throw new Error('storage could not be read');
             if (names.some(isSave) && !last.lost) throw RACED; // there was a village of 0.2, and nobody looked at that save yet
             const there = [...new Set([...names.filter(isSave), ...(last.lost ?? []).flatMap(keys), 'village'])].filter((name) => names.includes(name));
-            // What is there and has no value could not be read, or nothing is all that was saved. What is broken has one.
-            const seen = await look(storage, there, key('town', 0, pages.town[0]));
-            if (seen.found.size < there.length) {
-              if (seen.nulls) nulls = since ?? performance.now();
-              if (nulls === null || performance.now() - nulls < empty) throw new Error('storage could not be read');
-            }
+            // What is there and has no value could not be read. What is broken has one.
+            const seen = await look(storage, there);
+            if (seen.size < there.length) throw new Error('storage could not be read');
             // What the last look at the village missed can be read again: then that village opens, and none is written before it.
             // Told from what was read just now, for asked again it may fail again.
             const known = new Set((last.lost ?? []).map(({ check }) => check));
-            if ([...seen.found].some(([name, list]) => isSave(name) && valid(list) && !known.has(list.check))) throw RACED;
-            const had = { get: async (name) => seen.found.get(name) ?? null };
+            if ([...seen].some(([name, list]) => isSave(name) && valid(list) && !known.has(list.check))) throw RACED;
+            const had = { get: async (name) => seen.get(name) ?? null };
             for (const one of last.lost ?? []) if (await readPart(had, one, 'town')) throw await read(had, one) ? RACED : PARTLY;
-            const saved = seen.found.get('village');
+            const saved = seen.get('village');
             if (saved != null && isOld(saved)) throw Object.assign(new Error('there was a village'), { saved });
             unsure = false;
           }
