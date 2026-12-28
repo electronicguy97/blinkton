@@ -391,6 +391,10 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
             const names = await storage.keys();
             if (!names.length) throw new Error('storage could not be read');
             if (names.some(isSave) && !last.lost) throw RACED; // there was a village of 0.2, and nobody looked at that save yet
+            // What is there and has no value could not be read. What is broken has one.
+            for (const name of [...names.filter(isSave), ...(last.lost ?? []).slice(0, 1).flatMap(keys).filter((name) => names.includes(name))]) {
+              if (await getHead(storage, name) == null) throw new Error('storage could not be read');
+            }
             let saved = null;
             for (let tries = 3; tries && saved == null && names.includes('village'); tries -= 1) {
               if (tries < 3) await wait(1000);

@@ -206,6 +206,26 @@ export default (test, openPage) => {
     check(homes(data) === 'aNEW,b' && data.residents[0].notes[0]?.outcome === 'failed', homes(data));
   });
 
+  for (const what of ['v2.save.', 'v2.notes.']) test(`머리가 없고 남은 저장본의 ${what} 칸이 있다는데 읽히지 않으면 새 마을을 저장하지 않고, 읽히면 그것을 연다`, async () => {
+    const real = memory();
+    const first = await opened(real);
+    first.village.place({ home: 'a', name: 'a', bot: true });
+    await first.save();
+    delete real.values['v2.head'];
+    const old = Object.keys(real.values);
+    const it = closing(real);
+    let mute = true;
+    const { village, save } = await opened({ ...it.storage, get: async (key) => (mute && key.startsWith(what) && old.includes(key) ? null : it.storage.get(key)) });
+    it.shut = false;
+    village.place({ home: 'b', name: 'b', bot: true });
+    let failed = false;
+    await save().catch(() => { failed = true; });
+    check(failed && !real.values['v2.head'], '읽지 못한 저장본 위에 새 마을을 저장합니다');
+    mute = false;
+    await save();
+    check(homes((await openStore(real)).data) === 'a,b', homes((await openStore(real)).data));
+  });
+
   test('0.1의 마을이 있다는데 읽히지 않으면 새 마을을 저장하지 않고, 읽히면 그것을 연다', async () => {
     const real = memory({ village: structuredClone(V1) });
     const it = closing(real);
