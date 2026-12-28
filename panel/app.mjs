@@ -119,7 +119,7 @@ export async function startApp(root, source, bridge) {
     }),
     notesLeft() { back = null; just = null; draw(); },
     dogGivesBack: changing(() => village.dogGivesBack()),
-    boardSeen: changing((posts) => village.boardSeen(Date.now(), posts)),
+    boardSeen: changing((...shown) => village.boardSeen(Date.now(), ...shown)),
     plant: changing(village.plant),
     put: changing((...args) => { village.put(...args); drop(); }),
     take: changing(village.take),

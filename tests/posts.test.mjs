@@ -164,6 +164,19 @@ export default (test, openPage) => {
     assert.deepEqual(village.news(time + DAY).posts.map(({ place }) => place), ['tree']);
   });
 
+  test('푯말 소식에 밀려 보이지 못한 편지 소식은 읽은 것으로 치지 않는다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, height: 767, still: true, before: `localStorage.village ??= ${JSON.stringify(JSON.stringify({ ...emptyVillage(), version: 1, next: 5, cleared: 24, day: dayOf(Date.now()), dealt: dayOf(Date.now()), visit: { lots: ['garden', 'tree', 'market', 'pond'], asks: 0, guests: 0 }, pairs: { 'r1 r2': { asks: 5, talk: 5, at: Date.now() } }, heard: 0,
+      residents: [1, 2, 3, 4].map((i) => ({ id: `r${i}`, home: `home-${i - 1}`, name: `봇${i}`, notes: [] })), holds: ['garden', 'tree', 'market'].map((place, i) => ({ place, id: `r${i + 1}`, by: 'auto', from: dayOf(Date.now()) })), stays: ['garden', 'tree', 'market'].map((place, i) => ({ place, id: `r${i + 1}`, days: 0, till: null, told: 0 })) }))};` });
+    const asks = async () => (await page.town()).visit.asks;
+    const before = await asks();
+    await page.press('[data-spot="board"]');
+    check(await page.evaluate(`document.querySelectorAll('[data-news]').length`) >= 2 && await asks() === before, `못 본 편지 소식을 읽은 것으로 칩니다: ${await asks()} ${await page.text('.page')}`);
+    await page.press('.back');
+    await page.press('[data-spot="board"]');
+    check((await page.text('.page')).includes(WORDS.ko.tabs.mail) && await asks() > before, `다음에 편지 소식이 없습니다: ${await page.text('.page')}`);
+    return page;
+  });
+
   test('저절로 정한 단골은 제 자리가 비면 거기부터 앉고, 차 있으면 다른 곳에 앉으며, 앉은 봇을 일으키지 않는다', () => {
     const bot = (id, more = {}) => ({ id, status: 'rest', away: false, note: null, since: null, spot: null, ...more });
     const places = [{ id: 'pond', seats: 1, row: [0, 1] }, { id: 'garden', seats: 1, row: [0, 0] }, { id: 'square', seats: 2 }];
@@ -356,7 +369,7 @@ export default (test, openPage) => {
     await page.evaluate(`document.querySelector('[data-post="empty"]').focus()`);
     await page.key('Enter', 13, '\r');
     const card = await page.text('.card');
-    check(card.includes(t.guests.bee) && card.includes(t.keeper) && card.includes(t.postDay(18)) && await page.evaluate(`document.querySelectorAll('.held li.has').length`) === 4, `카드가 ${card}`);
+    check(card.includes(t.guests.bee) && card.includes(t.keeper) && card.includes(t.keeperDay(18)) && card.includes(t.keeperPost[1]) && !card.includes(t.post[1]) && !card.includes(t.post[2]) && await page.evaluate(`document.querySelectorAll('.held li.has').length`) === 4, `카드가 ${card}`);
     check(await page.evaluate(CUT) === '', await page.evaluate(CUT));
     await page.shot(`keeper-card-${language}-219`);
     await page.key('Escape', 27);

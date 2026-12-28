@@ -88,6 +88,14 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('폭 219의 영어에서 낱말이 줄 가운데서 갈라지지 않는다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, height: 767, still: true, language: 'en', ...seeded({ days: { [day(0)]: { works: { r2: { unknown: 4 } } } } }) });
+    await openBot(page, 'r2');
+    const split = await page.evaluate(`(() => { const text = document.querySelector('.key + p').firstChild; const out = []; for (const { index, 0: word } of text.data.matchAll(/[A-Za-z]+/g)) { const range = document.createRange(); range.setStart(text, index); range.setEnd(text, index + word.length); if (range.getClientRects().length > 1) out.push(word); } return out.join(); })()`);
+    check(!split, `갈라진 낱말: ${split}`);
+    return page;
+  });
+
   test('자판만으로 날을 고르고, 고른 날은 다른 일이 생겨도 그대로이며, 고르기 전에는 기록이 있는 마지막 날을 따라간다', async () => {
     const page = await openPage('demo/index.html', { width: 219, height: 767, still: true, ...seeded({ days: r2 }) });
     const work = `for (const state of ['work', 'done']) fake.agent({ home: 'home-1', key: 'k' + Math.random(), state, outcome: 'done', since: Date.now(), at: Date.now() })`;

@@ -112,7 +112,7 @@ export function botPage(ui, id) {
         ['days', null, () => title(t.days)],
         ['week', [days, shown], () => week(days, shown)],
         ['key', null, key],
-        ['day', shown, () => el('p', 'pad', `${t.newsDay(dateOf(shown.day))}: ${saysOf(shown).map((one) => one.replaceAll(' ', '\u00a0')).join('\u00a0· ')}`)], // a number stays with its word
+        ['day', shown, () => el('p', 'pad', `${t.newsDay(dateOf(shown.day))}: ${saysOf(shown).map((one) => one.replace(/(?<=\d) | (?=\d)/g, '\u00a0')).join('\u00a0· ')}`)], // a number stays with its word
         ['how', null, () => el('p', 'soft pad', `${t.daysHow} ${t.daysNote}`)],
         ...(away ? [] : [ // it has no window, and no place is kept for it
           ...(post ? [['place', post, () => place(post)]] : []),

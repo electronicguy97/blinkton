@@ -20,7 +20,7 @@ import { language, t } from '../words.mjs';
 import { minutes } from './notes.mjs';
 import { guest, guestPicture } from './album.mjs';
 import { bed, chooser, placeName as nameOf, thingCard, thingName, thingPicture } from './garden.mjs';
-import { board, greeting, keeperCard, keptBy, placeCard, postsShown, signpost, taken } from './square.mjs';
+import { board, greeting, keeperCard, keptBy, placeCard, asksShown, postsShown, signpost, taken } from './square.mjs';
 import { teamCard } from './team.mjs';
 
 const MANY = 6; // with more bots there is a row to find one
@@ -78,7 +78,7 @@ export function village(ui) {
   const land = el('div', 'land');
   const ground = el('div', 'ground');
   const roads = el('div', 'roads'); // the ways of the letters
-  const squareBoard = button('spot', undefined, () => { const { news } = ui.state(); ui.open(board, news); ui.on.boardSeen(postsShown(news)); });
+  const squareBoard = button('spot', undefined, () => { const { news } = ui.state(); ui.open(board, news); ui.on.boardSeen(postsShown(news), asksShown(news)); });
   squareBoard.dataset.spot = 'board';
   const squareBed = button('spot', undefined, () => ui.openCard(bed));
   squareBed.dataset.spot = 'bed';

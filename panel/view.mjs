@@ -111,7 +111,9 @@ export function createView(root, on) {
   function again(from) {
     if (from.isConnected) return from === document.body ? main : from;
     const mark = (node) => JSON.stringify([node.className, { ...node.dataset }, node.dataset.tab ? '' : node.textContent]);
-    return [...main.querySelectorAll('button')].find((node) => mark(node) === mark(from)) ?? main;
+    const all = [...main.querySelectorAll('button')];
+    const name = JSON.stringify({ ...from.dataset }); // it may look different now
+    return all.find((node) => mark(node) === mark(from)) ?? all.find((node) => name !== '{}' && JSON.stringify({ ...node.dataset }) === name) ?? main;
   }
 
   // The number on Notes is the only one: who waits for the owner, and whose notes were not put away.

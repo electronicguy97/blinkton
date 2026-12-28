@@ -44,6 +44,8 @@ export function signpost(look, sign, stage, hour, side) {
   const name = at(el('span', 'name', brief(sign, 4.4)), ...BANNER);
   return [paint(drawPost(look, hour, { stage, side }), POST_W, POST_H), ...(stage >= 4 ? [name] : [])];
 }
+// What the parts of a post are called there.
+const partsOf = (place) => (place === EMPTY ? t.keeperPost : t.post);
 // What stands of it, what does not yet, and when the next part comes.
 function held(post, state) {
   const { stage, days } = post;
@@ -56,19 +58,21 @@ function held(post, state) {
       stands.setAttribute('aria-hidden', 'true');
       stands.append(...signpost(look, sign, stage, state.hour, 'right'));
       const list = el('ul');
-      list.append(...t.post.map((part, i) => el('li', i < stage ? 'has' : '', part)));
+      list.append(...partsOf(post.place).map((part, i) => el('li', i < stage ? 'has' : '', part)));
       const says = el('div');
-      says.append(el('b', '', t.postDay(days)), list);
+      says.append(el('b', '', (post.place === EMPTY ? t.keeperDay : t.postDay)(days)), list);
       node.append(stands, says);
       return node;
     }],
-    ['comes', [stage, days], () => el('p', 'soft', next ? t.postNext(next - days, t.post[stage]) : t.postDone)],
+    ['comes', [stage, days], () => el('p', 'soft', next ? t.postNext(next - days, partsOf(post.place)[stage]) : t.postDone)],
   ];
 }
 const toPost = (ui, place) => ui.go('village', place === EMPTY ? '[data-post="empty"]' : `[data-place="${place}"]`);
 
 // Only so many lines fit. News of posts that did not are told the next time.
 export const postsShown = ({ guests, flowers, lots, posts }) => posts.slice(0, Math.max(0, MOST - guests.length - flowers.length - lots.length));
+
+export const asksShown = (fresh) => fresh.guests.length + fresh.flowers.length + fresh.lots.length + fresh.posts.length < MOST;
 
 // fresh: what was new when it was opened, see news in village.mjs.
 export function board(ui, fresh) {
@@ -88,7 +92,7 @@ export function board(ui, fresh) {
       return stage === 3 ? paint(drawRows(thing, 'day'), ...sizeOf(thing)) : face(look, 1);
     };
     return [`post ${place}`, () => {
-      const row = told(picture(), t.places[place] ?? t.keeper, stage > 1 ? t.postNew(name, t.post[stage - 1]) : place === EMPTY ? name : t.regularNew(name), () => toPost(ui, place));
+      const row = told(picture(), t.places[place] ?? t.keeper, stage > 1 ? t.postNew(name, partsOf(place)[stage - 1]) : place === EMPTY ? name : t.regularNew(name), () => toPost(ui, place));
       row.dataset.news = place;
       return row;
     }];
@@ -143,7 +147,7 @@ export function board(ui, fresh) {
         ...(soon.post ? [['grows', [soon.post, keptBy(soon.post, state)], () => {
           const { place, id, stage } = soon.post;
           const { name, look } = keptBy(soon.post, state);
-          const row = told(place === EMPTY ? guestPicture(id) : face(look, 1), t.places[place] ?? t.keeper, `${name} · ${t.postNext(1, t.post[stage - 1])}`, () => toPost(ui, place));
+          const row = told(place === EMPTY ? guestPicture(id) : face(look, 1), t.places[place] ?? t.keeper, `${name} · ${t.postNext(1, partsOf(place)[stage - 1])}`, () => toPost(ui, place));
           row.dataset.soon = place;
           return row;
         }]] : []),

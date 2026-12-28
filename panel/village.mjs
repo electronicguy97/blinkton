@@ -365,7 +365,7 @@ export function createVillage(data = emptyVillage()) {
   function isQuiet({ id, home, came, notes }, days, time) {
     const since = came ?? data.quiet;
     const wrote = Object.entries(data.pairs ?? {}).some(([pair, { at: last }]) => pair.split(' ').includes(id) && dayOf(last) >= days[0].day);
-    return Boolean(since) && since < days[0].day && days.every(({ kind, knocked }) => !kind && !knocked) && !wrote && !notes.length && (!home || heard.has(home)) && doing(home).status === 'rest';
+    return Boolean(since) && since < days[0].day && days.every(({ kind, knocked }) => !kind && !knocked) && !wrote && !notes.length && (!home || heard.has(home)) && doing(home).status === 'rest' && !(dayOf(doing(home).since ?? 0) >= days[0].day);
   }
   const askedOften = () => Object.values(data.pairs ?? {}).reduce((sum, { asks }) => sum + asks, 0);
   const standing = () => lotsOf(data).filter(({ full }) => full).map(({ id }) => id);
@@ -668,10 +668,10 @@ export function createVillage(data = emptyVillage()) {
       flowers: (data.beds ?? []).filter((bed) => bed?.open && !bed.told).map(({ colour }) => colour),
       lots: standing().filter((id) => !data.visit.lots.includes(id)), posts: inOrder(risen(data, dayOf(time))), asks: Math.max(0, askedOften() - data.visit.asks),
     }),
-    // posts: those of the news that were shown. The others are told the next time.
-    boardSeen(time = Date.now(), posts = []) {
+    // posts: those of the news that were shown, asks: whether the mail was. The others are told the next time.
+    boardSeen(time = Date.now(), posts = [], asks = true) {
       postsSeen(data, posts);
-      data.visit = { lots: standing(), asks: askedOften(), guests: isMet(), paper: paperOf(data, time, who)?.to };
+      data.visit = { lots: standing(), asks: asks ? askedOften() : data.visit.asks, guests: isMet(), paper: paperOf(data, time, who)?.to };
       for (const bed of data.beds ?? []) if (bed?.open) bed.told = true;
     },
     // The lots the owner can choose from, see rules.mjs, and the order they are built in.

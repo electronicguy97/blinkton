@@ -32,12 +32,24 @@ export default (test, openPage) => {
     assert.equal(quiet(), 'r1,r6,r8,r11,r12');
     village.agent({ home: 'h6', key: 'k', state: 'work', since: T - 20 * DAY, at: T });
     assert.equal(quiet(), 'r1,r8,r11,r12', '일하는 봇을 조용하다고 합니다');
+    village.roster('h8', [{ key: 'new', state: 'done', since: T - 60 * 60000, at: T - 60 * 60000 }], T); // it ended while nobody looked, and is no news
+    assert.equal(quiet(), 'r1,r11,r12', '한 시간 전에 일을 끝낸 봇을 조용하다고 합니다');
     const early = createVillage(town(1, { quiet: day(13, T) }));
     early.roster('h1', [], T);
     check(!early.people(T)[0].quiet, '0.3으로 올린 지 14일이 안 됐는데 조용하다고 합니다');
     const never = createVillage(town(1));
     never.roster('h1', [], T);
     check(!never.people(T)[0].quiet, '언제부터인지 모르는데 조용하다고 합니다');
+  });
+
+  test('봇을 내보내고 돌아가면 초점이 그 봇의 얼굴에 있다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, height: 767, still: true });
+    await page.press('[data-tab="setup"]');
+    await page.evaluate(`{ const face = document.querySelectorAll('.faces button')[1]; window.who = face.textContent; face.focus(); face.click(); }`);
+    await page.press('[data-door]');
+    await page.press('.back');
+    check(await page.evaluate(`document.activeElement.matches('.faces button') && document.activeElement.textContent === who`), `초점이 ${await page.evaluate('document.activeElement.className')}`);
+    return page;
   });
 
   test('봇의 상태나 편지를 받기 전에는 아무도 조용하다고 하지 않는다', async () => {
