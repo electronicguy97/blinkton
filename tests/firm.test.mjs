@@ -171,6 +171,24 @@ export default (test, openPage) => {
     }
   });
 
+  for (const broken of [undefined, {}]) test(`머리가 ${broken ? '깨지고' : '없고'} 잠깐 읽지 못해 빈 마을로 시작했어도, 남은 저장본을 새 마을이 가리지 않는다`, async () => {
+    const real = memory();
+    const first = await opened(real);
+    first.village.place({ home: 'a', name: 'a', bot: true });
+    first.village.call('r1', 'NEW');
+    first.village.agent({ home: 'a', key: 'x', state: 'work', since: T, at: T }, false, T);
+    first.village.agent(ended('a', 'x', T + 1, 'failed'), false, T + 1);
+    await first.save();
+    if (broken) real.values['v2.head'] = broken; else delete real.values['v2.head'];
+    const it = closing(real);
+    // The storage is back just before the first page is written.
+    const { village, save } = await opened({ ...it.storage, set: (key, value) => { it.shut = false; return it.storage.set(key, value); } });
+    village.place({ home: 'b', name: 'b', bot: true });
+    await save();
+    const { data } = await openStore(real);
+    check(homes(data) === 'aNEW,b' && data.residents[0].notes[0]?.outcome === 'failed', homes(data));
+  });
+
   test('0.1의 마을이 있다는데 읽히지 않으면 새 마을을 저장하지 않고, 읽히면 그것을 연다', async () => {
     const real = memory({ village: structuredClone(V1) });
     const it = closing(real);
