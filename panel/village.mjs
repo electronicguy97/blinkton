@@ -6,6 +6,7 @@ import { CHOICES, pickAmong, traits } from './art/pick.mjs';
 import { isFlower, plant, plotsOf, put, take } from './garden.mjs';
 import { drop, FLOWER, GUEST_IDS } from './guests.mjs';
 import { choicesOf, choose, dayOf, finished, fortnight, happen, lotsOf, orderOf, paperOf, shownOf } from './rules.mjs';
+import { agree, AT, choose as appoint, daysOf, deal, EMPTY, news as risen, seen as postsSeen, stageOf } from './stays.mjs';
 import { groupsOf, pairOf } from './teams.mjs';
 import { t } from './words.mjs';
 
@@ -72,7 +73,7 @@ export function createVillage(data = emptyVillage()) {
   function moveIn(home, name = null, what = {}) {
     const id = `r${data.next}`;
     data.next += 1;
-    const resident = { id, home, name, look: firstLook(name ?? id, what, looksBeside()), notes: [] };
+    const resident = { id, home, name, look: firstLook(name ?? id, what, looksBeside()), notes: [], came: dayOf(Date.now()) };
     data.residents.push(resident);
     tidy(); // the empty house is gone
     return resident;
@@ -335,6 +336,7 @@ export function createVillage(data = emptyVillage()) {
       for (const id of Object.keys(data.guests.met)) if (!isGuest(id)) delete data.guests.met[id];
       data.guests.here = data.guests.here.filter(({ id }) => data.guests.met[id]);
     }
+    for (const list of ['holds', 'stays']) if (data[list]) data[list] = data[list].filter(({ place, id }) => place !== EMPTY || isGuest(id));
     for (const one of data.residents) {
       const wrong = one.look ? Object.keys(CHOICES).filter((part) => (one.look[part] !== undefined ? !CHOICES[part].includes(one.look[part]) : NEEDED.includes(part))).concat(Number.isSafeInteger(one.look.seed) ? [] : 'seed') : null;
       if (wrong?.length === 0) continue;
@@ -361,6 +363,10 @@ export function createVillage(data = emptyVillage()) {
   const standing = () => lotsOf(data).filter(({ full }) => full).map(({ id }) => id);
   if (data.visit && data.greet === true) delete data.greet; // that day is over
   complete();
+  const giftsMet = () => Object.entries(data.guests?.met ?? {}).filter(([, { gift }]) => gift).sort(([, a], [, b]) => a.n - b.n).map(([id]) => id);
+  // As the places were built, and the empty house at the end.
+  const inOrder = (list) => { const order = [...orderOf(data), EMPTY]; return list.sort((a, b) => order.indexOf(a.place) - order.indexOf(b.place)); };
+  const postsSaved = () => JSON.stringify([data.holds, data.stays, data.dealt, data.asOf, data.quiet, data.residents.map(({ spot }) => spot)]);
   const isMet = () => Object.keys(data.guests?.met ?? {}).length;
 
   return {
@@ -515,7 +521,7 @@ export function createVillage(data = emptyVillage()) {
     // Everybody, with what they do now, the notes on their sill and what is known of their last 14 days.
     people: (time = Date.now()) => data.residents.map((resident) => ({
       id: resident.id, name: shown(resident), given: resident.name ?? null, nick: resident.nick ?? null, look: resident.look,
-      team: teamOf(resident), spot: resident.spot ?? null, autoName: resident.auto ? nameOfTeam(resident.auto) : null, why: whyThere(resident), chosen: resident.team ?? null, away: resident.away ?? false, linked: Boolean(resident.home), bot: resident.bot ?? false,
+      team: teamOf(resident), spot: resident.spot ?? null, autoName: resident.auto ? nameOfTeam(resident.auto) : null, why: whyThere(resident), chosen: resident.team ?? null, away: resident.away ?? false, linked: Boolean(resident.home), bot: resident.bot ?? false, left: resident.left ?? false,
       ...doing(resident.home), notes: resident.notes, days: fortnight(data, resident.id, time),
       note: ['failed', 'stopped'].find((outcome) => resident.notes.some((note) => note.outcome === outcome)) ?? (resident.notes.length ? 'done' : null),
     })),
@@ -647,9 +653,11 @@ export function createVillage(data = emptyVillage()) {
       paper: Boolean(paperOf(data, time, who)?.fresh) && data.visit.paper !== paperOf(data, time, who).to,
       guests: Object.entries(data.guests?.met ?? {}).filter(([, { n }]) => n > (data.visit.guests ?? 0)).sort(([, a], [, b]) => b.n - a.n).map(([id, { at: place }]) => ({ id, at: place })),
       flowers: (data.beds ?? []).filter((bed) => bed?.open && !bed.told).map(({ colour }) => colour),
-      lots: standing().filter((id) => !data.visit.lots.includes(id)), asks: Math.max(0, askedOften() - data.visit.asks),
+      lots: standing().filter((id) => !data.visit.lots.includes(id)), posts: inOrder(risen(data, dayOf(time))), asks: Math.max(0, askedOften() - data.visit.asks),
     }),
-    boardSeen(time = Date.now()) {
+    // posts: those of the news that were shown. The others are told the next time.
+    boardSeen(time = Date.now(), posts = []) {
+      postsSeen(data, posts);
       data.visit = { lots: standing(), asks: askedOften(), guests: isMet(), paper: paperOf(data, time, who)?.to };
       for (const bed of data.beds ?? []) if (bed?.open) bed.told = true;
     },
@@ -665,13 +673,26 @@ export function createVillage(data = emptyVillage()) {
     },
     take(place) { take(data, place); },
     things: () => data.things ?? {},
-    inHand: () => ({ flowers: Object.entries(data.flowers ?? {}).filter(([, n]) => n > 0), gifts: Object.entries(data.guests?.met ?? {}).filter(([, { gift }]) => gift).sort(([, a], [, b]) => a.n - b.n).map(([id]) => id) }),
-    // Who rests at a place whenever it can. One bot for a place, and one place for a bot; null for anybody.
-    regular(place, id) {
-      if (id && !who(id)) return; // it left while it was chosen, and the regular there stays
-      for (const resident of data.residents) if (resident.spot === place) delete resident.spot;
-      if (id) who(id).spot = place;
+    inHand: () => ({ flowers: Object.entries(data.flowers ?? {}).filter(([, n]) => n > 0), gifts: giftsMet() }),
+    // Who is the regular of a place: { id, home }, 'auto' or 'none', see stays.mjs. time: when it was chosen, which another panel can hear late.
+    regular: (place, what, time = Date.now()) => appoint(data, place, what, dayOf(time), standing()),
+    // Before every look at the village: who is the regular of what today. listed: whether all bots there are were told.
+    // Out: whether anything changed.
+    tendPosts(listed, time = Date.now()) {
+      const before = postsSaved();
+      const day = dayOf(time);
+      data.quiet ??= day;
+      agree(data, day, standing());
+      if (listed) deal(data, day, standing(), giftsMet());
+      return postsSaved() !== before;
     },
+    // The regulars: [{ place, id, by, up, days, stage }]. up: its post stands, and the bot is not moved out. id is null where nobody is wanted.
+    posts: (time = Date.now()) => inOrder((data.holds ?? []).map(({ place, id, by, from }) => {
+      const days = id ? daysOf(data, place, id, dayOf(time)) : 0;
+      return { place, id, by, up: Boolean(from), days, stage: stageOf(days) };
+    })),
+    // Those that were regulars before: [{ place, id, days }].
+    formerly: () => (data.stays ?? []).filter((one) => one.days && !data.holds?.some((hold) => hold.place === one.place && hold.id === one.id)).map(({ place, id, days }) => ({ place, id, days })),
     // See guests.mjs. skies: the one now, and those since the last look.
     drop(skies, time = Date.now()) {
       const resting = data.residents.every(({ home, away }) => away || doing(home).status === 'rest');
@@ -688,7 +709,7 @@ export function createVillage(data = emptyVillage()) {
       delete data.guests.met[id].left;
     },
     // What the owner can look forward to or do, and nothing that is only guessed: the last thing a guest left that nobody
-    // looked at, and one flower. wanted: a guest that likes it was never here. left: days until it blooms, 0 when it did.
+    // looked at, what comes to a post tomorrow, and one flower. wanted: a guest that likes it was never here. left: days until it blooms, 0 when it did.
     soon(time = Date.now()) {
       const met = data.guests?.met ?? {};
       const [gift] = Object.keys(met).filter((id) => met[id].left).sort((a, b) => met[b].last - met[a].last);
@@ -698,7 +719,8 @@ export function createVillage(data = emptyVillage()) {
         ...plotsOf(data, dayOf(time)).filter(Boolean),
       ].map((flower) => ({ ...flower, wanted: !met[FLOWER[flower.colour]] && !stands.includes(flower.colour) }));
       const flower = flowers.find(({ left, wanted }) => left === 1 && wanted) ?? flowers.find(({ left, wanted }) => !left && wanted) ?? flowers.find(({ left }) => left === 1) ?? flowers.find(({ left }) => left);
-      return { gift: gift ?? null, flower: flower ?? null };
+      const post = this.posts(time).find(({ up, days }) => up && AT.includes(days + 1));
+      return { gift: gift ?? null, flower: flower ?? null, post: post ? { place: post.place, id: post.id, stage: post.stage + 1 } : null };
     },
     notes: (id) => who(id).notes,
     // Where a press on a window leads: the chat that waits or works, null when nobody told where it is, and at rest the one that ended last.

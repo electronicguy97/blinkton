@@ -35,6 +35,7 @@ const text = (value) => typeof value === 'string';
 const number = Number.isFinite;
 const whole = (value) => Number.isSafeInteger(value) && value >= 0;
 const maybe = (is) => (value) => value == null || is(value);
+const isDay = (value) => text(value) && /^\d{4}-\d\d-\d\d$/.test(value) && number(Date.parse(value));
 const listOf = (is) => (value) => (Array.isArray(value) ? value.filter(is) : undefined);
 const mapOf = (is) => (value) => (record(value) ? Object.fromEntries(Object.entries(value).filter(([, one]) => is(one))) : undefined);
 const only = (is) => (value) => (is(value) ? value : undefined);
@@ -61,7 +62,7 @@ const NOTE = fields({
 const notes = each((value) => { const note = NOTE(value); return note && !('at' in note) && 'outcome' in note ? { ...note, at: note.from ?? Date.now() } : note; }, ['at']);
 const RESIDENT = {
   id: only((id) => /^r\d+$/.test(id)), home: only(maybe(text)), name: only(maybe(text)), nick: only(text), team: only(text), auto: only(text), spot: only(text), look: only(record), helped: texts, notes,
-  leaning: only((one) => record(one) && maybe(text)(one.team) && number(one.at)), away: only((is) => typeof is === 'boolean'), left: only((is) => is === true), bot: only((is) => is === true), near: only((is) => is === true), chosen: only((is) => is === true),
+  leaning: only((one) => record(one) && maybe(text)(one.team) && number(one.at)), away: only((is) => typeof is === 'boolean'), left: only((is) => is === true), bot: only((is) => is === true), near: only((is) => is === true), chosen: only((is) => is === true), came: only(isDay),
 };
 const numbers = mapOf(number);
 const VILLAGE = fields({
@@ -75,6 +76,10 @@ const VILLAGE = fields({
   taken: (value) => (record(value) && number(value.at) && Array.isArray(value.notes) ? { ...value, notes: value.notes.filter((one) => Array.isArray(one) && /^r\d+$/.test(one[0]) && (!record(one[2]) || one[2].id === one[0])).map(([id, list, person]) => [id, notes(list) ?? [], ...(record(person) ? [fields(RESIDENT)(person)] : [])]) } : undefined),
   days: eachOf(fields({ works: eachOf(numbers), asks: numbers, cleared: only(number), taken: only(number), knocked: texts, built: texts, guests: texts, placed: only((one) => record(one) && text(one.what) && text(one.place)) })),
   mended: only((value) => record(value) && number(value.at)),
+  // See stays.mjs.
+  holds: listOf((one) => record(one) && text(one.place) && (one.by === 'none' ? one.id === null : ['auto', 'hand'].includes(one.by) && text(one.id)) && maybe(isDay)(one.from)),
+  stays: listOf((one) => record(one) && text(one.place) && text(one.id) && whole(one.days) && maybe(isDay)(one.till) && whole(one.told)),
+  dealt: only(isDay), asOf: only(isDay), quiet: only(isDay),
 });
 
 // What has a wrong type is left out or begins anew, and all the rest stays. A newer version is not touched.

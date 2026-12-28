@@ -79,6 +79,21 @@ export function title(text, small) {
   return node;
 }
 
+// How many Korean letters wide a name is.
+export const broad = (name) => [...name].reduce((sum, letter) => sum + (letter > '\u2e80' ? 1 : 0.6), 0);
+
+// A name that doesn't fit shows how it begins and how it ends: bots of one kind often differ only there.
+// most: how wide it may be. Four letters fit a plate, and five when they stand close.
+export function brief(name, most = 5) {
+  if (broad(name) <= most) return name;
+  const letters = [...name];
+  let [head, tail] = [0, 0];
+  const text = () => `${letters.slice(0, head).join('')}…${letters.slice(letters.length - tail).join('')}`;
+  while (broad(text()) <= Math.min(most, 4.4)) if (head <= tail) head += 1; else tail += 1;
+  if (head > tail) head -= 1; else tail -= 1;
+  return text();
+}
+
 // The date of a day as rules.mjs writes it.
 export const dateOf = (day) => { const [year, month, n] = day.split('-').map(Number); return new Date(year, month - 1, n); };
 

@@ -244,7 +244,7 @@ export default (test, openPage) => {
     await page.press('[data-place="garden"]');
     await page.noSideScroll('장소 카드');
     await page.shot(`place-${width}`);
-    await page.press('.card .told');
+    await page.press('.card [data-change]');
     await page.noSideScroll('단골 고르기');
     await page.shot(`regular-${width}`);
     await page.evaluate(`[...document.querySelectorAll('.told')].at(-1).click()`);

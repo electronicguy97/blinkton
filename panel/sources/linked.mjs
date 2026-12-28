@@ -33,8 +33,9 @@ export function linkedSource(orca) {
         looking.add(gone);
         let projects = [];
         try {
-          projects = await placesBut(gone);
-          report.unlisted?.(false);
+          const all = await placesBut(gone);
+          projects = all.projects;
+          report.unlisted?.(false, all.whole);
         } catch (error) {
           report.unlisted?.(true); // the next minute tries again
           throw error;
@@ -42,7 +43,7 @@ export function linkedSource(orca) {
         }
       }
       // Done when everybody is there but the new projects. Those come as soon as each has said what works in it, and hold
-      // up nobody. Gives a promise for each of them.
+      // up nobody. Gives a promise for each of them, and whether the list was whole.
       async function placesBut(gone) {
         const before = new Set(known);
         const { places: list, whole } = await inTime(() => orca.plugin.request('places'), PATIENCE);
@@ -64,12 +65,12 @@ export function linkedSource(orca) {
         };
         const projects = fresh.filter(({ bot }) => !bot);
         for (const place of all) if (!projects.includes(place)) put(place);
-        return projects.filter(({ home }) => !deciding.has(home)).map(async (place) => {
+        return { whole, projects: projects.filter(({ home }) => !deciding.has(home)).map(async (place) => {
           deciding.add(place.home);
           const kind = await kindIn(place.home);
           deciding.delete(place.home);
           put(place, kind);
-        });
+        }) };
       }
       async function look() {
         await seen();

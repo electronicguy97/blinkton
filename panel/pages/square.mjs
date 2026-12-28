@@ -1,14 +1,17 @@
 // What the square and the places lead to: the board with what is built next, the paper about the days before, and a card
 // for every place.
 import { PAPER } from '../art/icons.mjs';
-import { drawOutline, GUESTS, sizeOf } from '../art/guests.mjs';
+import { drawOutline, GUESTS, KEEPSAKES, sizeOf } from '../art/guests.mjs';
+import { BANNER, drawPost, drawTool, PASTIMES, POST_H, POST_W } from '../art/post.mjs';
 import { drawCovered, drawPlace, PLACE_H, PLACE_W } from '../art/road.mjs';
+import { drawRows } from '../art/sprite.mjs';
 import { drawLot, LOT_H, LOT_W } from '../art/town.mjs';
 import { DOG_H, DOG_W, drawDog } from '../art/villager.mjs';
-import { button, dateOf, el, face, icon, paint, title, told, top } from '../parts.mjs';
+import { at, brief, button, dateOf, el, face, icon, paint, title, told, top } from '../parts.mjs';
 import { GUEST_IDS } from '../guests.mjs';
 import { LANTERNS, plan } from '../rules.mjs';
-import { t } from '../words.mjs';
+import { AT, EMPTY } from '../stays.mjs';
+import { language, t } from '../words.mjs';
 import { album, guest, guestPicture } from './album.mjs';
 import { bed, chooser, placeName, regularPick, thingName, thingPick, thingPicture, whereTo, wholePlace } from './garden.mjs';
 import { goal } from './notes.mjs';
@@ -30,6 +33,43 @@ function progress(lot) {
   return says;
 }
 
+// Whose post it is: { name, look, sign: the name on its banner }. At the empty house a guest keeps it, with what it left behind.
+export function keptBy({ place, id }, { people }) {
+  if (place === EMPTY) return { name: t.guests[id], look: { colour: 'orange', board: KEEPSAKES[id], pastime: 'cactus' }, sign: t.guests[id].split(' ').at(language === 'ko' ? -1 : 0) };
+  const { name, look } = people.find((bot) => bot.id === id);
+  return { name, look, sign: name };
+}
+// The post as it stands: its picture, and from the fourth part on the name on its banner.
+export function signpost(look, sign, stage, hour, side) {
+  const name = at(el('span', 'name', brief(sign, 4.4)), ...BANNER);
+  return [paint(drawPost(look, hour, { stage, side }), POST_W, POST_H), ...(stage >= 4 ? [name] : [])];
+}
+// What stands of it, what does not yet, and when the next part comes.
+function held(post, state) {
+  const { stage, days } = post;
+  const { look, sign } = keptBy(post, state);
+  const next = AT[stage];
+  return [
+    ['held', [look, sign, stage, days, state.hour], () => {
+      const node = el('div', 'held');
+      const stands = el('span', 'post');
+      stands.setAttribute('aria-hidden', 'true');
+      stands.append(...signpost(look, sign, stage, state.hour, 'right'));
+      const list = el('ul');
+      list.append(...t.post.map((part, i) => el('li', i < stage ? 'has' : '', part)));
+      const says = el('div');
+      says.append(el('b', '', t.postDay(days)), list);
+      node.append(stands, says);
+      return node;
+    }],
+    ['comes', [stage, days], () => el('p', 'soft', next ? t.postNext(next - days, t.post[stage]) : t.postDone)],
+  ];
+}
+const toPost = (ui, place) => ui.go('village', place === EMPTY ? '[data-post="empty"]' : `[data-place="${place}"]`);
+
+// Only so many lines fit. News of posts that did not are told the next time.
+export const postsShown = ({ guests, flowers, lots, posts }) => posts.slice(0, Math.max(0, MOST - guests.length - flowers.length - lots.length));
+
 // fresh: what was new when it was opened, see news in village.mjs.
 export function board(ui, fresh) {
   // To the guest in the village, which was seen then. One that has left is only in the album.
@@ -38,10 +78,26 @@ export function board(ui, fresh) {
     ui.on.guestSeen(id);
     ui.go('village', `[data-guest="${id}"]`);
   }
+  function postLine(post) {
+    const { place, id, stage } = post;
+    const { name, look } = keptBy(post, ui.state());
+    const picture = () => {
+      if (place === EMPTY) return guestPicture(id);
+      if (stage === 2) return paint(drawTool(look.role, 'day'), 9, 9, 3);
+      const thing = PASTIMES[look.pastime] ?? PASTIMES.mug;
+      return stage === 3 ? paint(drawRows(thing, 'day'), ...sizeOf(thing)) : face(look, 1);
+    };
+    return [`post ${place}`, () => {
+      const row = told(picture(), t.places[place] ?? t.keeper, stage > 1 ? t.postNew(name, t.post[stage - 1]) : place === EMPTY ? name : t.regularNew(name), () => toPost(ui, place));
+      row.dataset.news = place;
+      return row;
+    }];
+  }
   const lines = [
     ...fresh.guests.map(({ id, at }) => [`guest ${id}`, () => told(guestPicture(id), t.guests[id], (ui.state().guests.here.some((one) => one.id === id) ? t.guestHere : t.lastAt)(placeName(at, ui.state())), () => meet(id))]),
     ...fresh.flowers.map((colour, i) => [`flower ${i}`, () => told(thingPicture(colour), t.flowers[colour], t.bloomed, () => { ui.go('village'); ui.openCard(bed); })]),
     ...fresh.lots.map((id) => [id, () => told(wholePlace(id, 1), t.places[id], t.opened, () => ui.go('village', `[data-place="${id}"]`))]),
+    ...postsShown(fresh).map(postLine),
     ...(fresh.asks ? [['asks', () => told(paint(drawDog('day', { kind: 'ask' }), DOG_W, DOG_H), t.lettersNew(fresh.asks), t.tabs.mail, () => ui.go('mail'))]] : []),
   ].slice(0, MOST);
 
@@ -78,10 +134,17 @@ export function board(ui, fresh) {
         ...lines.map(([key, make]) => [`new ${key}`, null, make]),
         ...(lines.length ? [] : [['none', null, () => el('p', 'soft pad', t.boardNone)]]),
         ['gone', null, () => el('p', 'soft pad', t.boardGone)],
-        ...(soon.gift || soon.flower ? [['soon', null, () => title(t.soonHead)]] : []),
+        ...(soon.gift || soon.post || soon.flower ? [['soon', null, () => title(t.soonHead)]] : []),
         ...(soon.gift ? [['gift', soon.gift, () => {
           const row = told(thingPicture(soon.gift), t.things[soon.gift], t.leftBy(t.guests[soon.gift]), () => ui.open(guest, soon.gift));
           row.dataset.go = soon.gift;
+          return row;
+        }]] : []),
+        ...(soon.post ? [['grows', [soon.post, keptBy(soon.post, state)], () => {
+          const { place, id, stage } = soon.post;
+          const { name, look } = keptBy(soon.post, state);
+          const row = told(place === EMPTY ? guestPicture(id) : face(look, 1), t.places[place] ?? t.keeper, `${name} · ${t.postNext(1, t.post[stage - 1])}`, () => toPost(ui, place));
+          row.dataset.soon = place;
           return row;
         }]] : []),
         ...(soon.flower ? [['bloom', soon.flower, () => {
@@ -107,7 +170,7 @@ export function board(ui, fresh) {
   };
 }
 
-// A place of the village: who rests there, or what it still takes.
+// A place of the village: its regular and what it brought, who rests there, or what it still takes.
 export function placeCard(ui, id) {
   const find = ({ lots }) => lots.find((lot) => lot.id === id && (lot.full || lot.next));
   return {
@@ -116,29 +179,54 @@ export function placeCard(ui, id) {
     blocks(state) {
       const lot = find(state);
       const guests = state.people.filter((bot) => state.out.get(bot.id)?.place === id);
-      const regular = state.people.find(({ spot, away }) => spot === id && !away);
+      const post = state.posts.find(({ place, id: who }) => place === id && who);
+      const regular = post && state.people.find((bot) => bot.id === post.id);
       const thing = state.things[id];
       return [
         ['name', null, () => el('h2', '', t.places[id])],
         ...(lot.next ? [
           ['progress', [lot], () => progress(lot)],
           ...(!lot.covered && hasNotes(state) ? [['notes', null, () => button('keep wide', t.goNotes, () => ui.go('notes'))]] : []),
-        ] : guests.length ? guests.map((bot) => [`bot ${bot.id}`, [bot.name, bot.look], () => {
-          const row = button('row', undefined, () => ui.on.visit(bot.id));
-          row.append(face(bot.look), el('span', 'what', bot.name), el('span', 'go', '›'));
-          return row;
-        }]) : [['nobody', null, () => el('p', 'soft', t.nobodyHere)]]),
+        ] : []),
         ...(lot.full ? [
           ...(regular ? [
-            ['regular', [regular.id, regular.name, regular.look], () => { const row = told(face(regular.look, 1), `${t.regular}: ${regular.name}`, t.regularSub, () => ui.open(botPage, regular.id)); row.dataset.go = regular.id; return row; }],
+            ['regular', [regular.id, regular.name, regular.look, post.by, post.up], () => { const row = told(face(regular.look, 1), `${t.regular}: ${regular.name}`, !post.up ? t.gone : post.by === 'hand' ? t.regularHand : t.regularSelf, () => ui.open(botPage, regular.id)); row.dataset.go = regular.id; return row; }],
+            ...(post.up ? held(post, state) : []),
             ['change', null, () => { const change = button('wide', t.regularChange, () => ui.open(regularPick, id)); change.dataset.change = id; return change; }],
-          ] : state.people.some(({ away }) => !away) ? [['regular', null, () => told(el('span'), `${t.regular}: ${t.regularAuto}`, null, () => { ui.closeCard(); ui.open(regularPick, id); })]] : []),
+          ] : state.people.some(({ away }) => !away) ? [['regular', null, () => { const row = told(el('span'), t.regularNone, null, () => ui.open(regularPick, id)); row.dataset.change = id; return row; }]] : []),
+          ...(guests.length ? [['now', null, () => title(t.nowHere)]] : []),
+          ...guests.map((bot) => [`bot ${bot.id}`, [bot.name, bot.look], () => {
+            const row = button('row', undefined, () => ui.on.visit(bot.id));
+            const what = el('span', 'what', bot.name);
+            what.append(el('small', '', t.openChat));
+            row.append(face(bot.look, 1), what, el('span', 'go', '›'));
+            return row;
+          }]),
           ['thing', thing, () => told(thing ? thingPicture(thing) : el('span'), `${t.thing}: ${thing ? thingName(thing) : t.thingNone}`, null, () => { ui.closeCard(); ui.open(thingPick, id); })],
         ] : []),
         ['close', null, () => button('wide', t.close, ui.closeCard)],
       ];
     },
     after() { ui.root.querySelector('.card').setAttribute('aria-label', t.places[id]); },
+  };
+}
+
+// The guest that looks after the empty house.
+export function keeperCard(ui) {
+  const find = ({ posts }) => posts.find(({ place, up }) => place === EMPTY && up);
+  return {
+    className: 'card',
+    about: (state) => Boolean(find(state)),
+    blocks(state) {
+      const post = find(state);
+      return [
+        ['name', null, () => el('h2', '', t.guests[post.id])],
+        ['keeper', null, () => { const node = el('p', '', t.keeper); node.append(el('small', '', t.keeperSub)); return node; }],
+        ...held(post, state),
+        ['close', null, () => button('wide', t.close, ui.closeCard)],
+      ];
+    },
+    after(state) { ui.root.querySelector('.card').setAttribute('aria-label', t.guests[find(state).id]); },
   };
 }
 

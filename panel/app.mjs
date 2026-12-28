@@ -58,6 +58,7 @@ export async function startApp(root, source, bridge) {
   let lost = false; // the source tries again on its own
   let unlisted = false; // so it does with the list of bots
   let found = false; // whether it said once who is there
+  let listed = false; // whether it said once who all of them are
   let told = !source.letters; // whether the source said what is on the way. Until then nobody knows.
   // A file dropped beside its place must not open in the panel.
   for (const kind of ['dragover', 'drop']) addEventListener(kind, (event) => event.preventDefault());
@@ -118,11 +119,11 @@ export async function startApp(root, source, bridge) {
     }),
     notesLeft() { back = null; just = null; draw(); },
     dogGivesBack: changing(() => village.dogGivesBack()),
-    boardSeen: changing(village.boardSeen),
+    boardSeen: changing((posts) => village.boardSeen(Date.now(), posts)),
     plant: changing(village.plant),
     put: changing((...args) => { village.put(...args); drop(); }),
     take: changing(village.take),
-    regular: changing(village.regular),
+    regular: changing((place, what) => village.regular(place, what.id ? { id: what.id, home: village.doorOf(what.id).home } : what, Date.now())),
     choose: changing(village.choose),
     guestSeen: changing((id) => village.guestSeen(id)),
     guestMet: changing(village.guestMet),
@@ -158,6 +159,8 @@ export async function startApp(root, source, bridge) {
   let soon;
   // Everything there is to see, put together only when somebody sees it.
   function look() {
+    if (village.tendPosts(listed)) save();
+    const posts = village.posts();
     const talks = village.talks();
     clearTimeout(soon);
     if (talks.some(({ phase }) => phase !== 'wait')) soon = setTimeout(draw, 5000); // a letter arrives
@@ -168,9 +171,9 @@ export async function startApp(root, source, bridge) {
     const per = Math.max(1, Math.floor((root.clientWidth / K - STEP) / PLACE_W)); // lots in a row
     const places = [...lots.filter(({ full }) => full).map(({ id }, i) => ({ id, seats: 1, row: [Math.floor(i / per), i] })).reverse(), { id: 'square', seats: 2 }];
     const ties = village.ties();
-    const out = outings(asked ? people : [], places, hour, { ties, first: just?.bots });
+    const out = outings(asked ? people : [], places, hour, { ties, first: just?.bots, own: new Map(posts.filter(({ by, up }) => up && by === 'auto').map(({ id, place }) => [id, place])) });
     return {
-      hour, sky, first, lots, out, asked, found, just, back, news: village.news(), soon: village.soon(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
+      hour, sky, first, lots, out, posts, formerly: village.formerly(), asked, found, just, back, news: village.news(), soon: village.soon(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', unlisted && 'unlisted', lost && 'lost', Date.now() - village.data.mended?.at < 24 * 60 * 60000 && (village.data.mended.how === 'all' ? 'startedAnew' : 'mended')].filter(Boolean),
       people, teams: village.teams(), talks, told, ties, beside: sideBySide(out, places, ties).map(([a, b]) => pairOf(a, b)), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
       choices: village.choices(), order: village.order(), plots: village.plots(), things: village.things(), inHand: village.inHand(), guests: village.guests(),
@@ -202,7 +205,7 @@ export async function startApp(root, source, bridge) {
   const { letters } = report;
   report.letters = (list) => { told = true; letters(list); };
   report.lost = (is) => { if (lost !== is) { lost = is; draw(); } };
-  report.unlisted = (is) => { found ||= !is; unlisted = is; draw(); };
+  report.unlisted = (is, whole = true) => { found ||= !is; listed ||= !is && whole; unlisted = is; draw(); };
   // The minutes on the pages, a new hour and a new day, which begins when somebody sees it.
   const minute = () => {
     if (isSeen()) { village.tick(); village.collect(); drop(); }
@@ -214,5 +217,6 @@ export async function startApp(root, source, bridge) {
   await source.start(report, village.homes(), village.unnamed());
   asked = true;
   found ||= !source.letters; // that one lists nobody
+  listed ||= !source.letters;
   minute();
 }

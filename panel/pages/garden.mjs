@@ -7,6 +7,7 @@ import { button, el, face, paint, title, told, top } from '../parts.mjs';
 import { isFlower } from '../garden.mjs';
 import { LANTERNS, plan } from '../rules.mjs';
 import { t } from '../words.mjs';
+import { botPage } from './setup.mjs';
 
 export const thingName = (what) => (isFlower(what) ? t.flowers[what] : t.things[what]);
 export function thingPicture(what, hour = 'day', k) {
@@ -167,26 +168,40 @@ export function thingPick(ui, place) {
   };
 }
 
-// Who comes to a place whenever it rests.
+// Who is the regular of a place: whoever the village picks, nobody, or a bot. Those that were there before come first.
 export function regularPick(ui, place) {
   return {
     className: 'list',
-    blocks({ people, hour }) {
-      const here = people.filter(({ away }) => !away);
-      const row = (id, picture, name, more, is) => {
-        const node = told(picture, name, more, () => {
-          ui.on.regular(place, id);
-          ui.go('village', `[data-place="${place}"]`);
-          if (id) ui.say(`${name}, ${hour === 'night' ? t.goesMorning : t.regularSub}`);
-        });
+    blocks({ people, posts, formerly, hour }) {
+      const post = posts.find((one) => one.place === place);
+      const here = people.filter(({ away, left }) => !away && !left);
+      const elsewhere = (id) => { const other = posts.find((one) => one.id === id && one.place !== place); return other && `${t.regular}: ${t.places[other.place]}`; };
+      const row = (key, picture, name, more, is, press = () => {
+        const isBot = key !== 'auto' && key !== 'none';
+        const done = ui.on.regular(place, isBot ? { id: key } : key);
+        ui.go('village', `[data-place="${place}"]`);
+        if (!done || !isBot) ui.hush(); else ui.say(`${name}, ${hour === 'night' ? t.goesMorning : t.regularSub}`);
+      }) => {
+        const node = told(picture, name, more, press);
+        node.dataset.pick = key;
         node.setAttribute('aria-pressed', is);
+        if (is) node.querySelector('.go').textContent = '✓';
         return node;
       };
+      const now = here.filter(({ id }) => id === post?.id).map((bot) => [bot, t.regularNow(post.days)]);
+      const before = formerly.filter((one) => one.place === place).sort((a, b) => b.days - a.days)
+        .map(({ id, days }) => [here.find((bot) => bot.id === id), [t.regularBefore(days), elsewhere(id)].filter(Boolean).join(' · ')]).filter(([bot]) => bot);
+      const known = [...now, ...before];
+      const others = here.filter((bot) => !known.some(([one]) => one === bot)).map((bot) => [bot, elsewhere(bot.id)]);
+      const out = people.find(({ id, away }) => id === post?.id && away); // its page has the way back in
       return [
         ['top', null, () => top(t.regularPick, ui.back)],
         ['where', null, () => title(t.places[place])],
-        ['auto', here.some(({ spot }) => spot === place), () => row(null, el('span'), t.regularAuto, null, !here.some(({ spot }) => spot === place))],
-        ...here.map(({ id, name, look, spot }) => [id, [name, look, spot], () => row(id, face(look), name, spot && `${t.regular}: ${t.places[spot]}`, spot === place)]),
+        ['auto', !post || post.by === 'auto', () => row('auto', el('span'), t.regularAuto, t.regularAutoSub, !post || post.by === 'auto')],
+        ['none', post?.by === 'none', () => row('none', el('span'), t.regularEmpty, null, post?.by === 'none')],
+        ...(out ? [['out', [out.name, out.look, post.by], () => row(out.id, face(out.look, 1), out.name, t.gone, post.by === 'hand', () => ui.open(botPage, out.id))]] : []),
+        ...[...known, ...others].map(([{ id, name, look }, more]) => [id, [name, look, more, post], () => row(id, face(look, 1), name, more, post?.by === 'hand' && post.id === id)]),
+        ['keeps', null, () => el('p', 'soft pad', t.regularKeeps)],
       ];
     },
   };

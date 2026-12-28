@@ -18,7 +18,7 @@ function work(village, home, at, { outcome = 'done', pane } = {}) {
 }
 const letter = (n, from, to, kind, at, of) => ({ n, id: `m${n}`, from, to, kind, at, of: of && `m${of}` });
 // Everything the town keeps for good: what was built and joined, and how everybody looks. Numbers for the paper are none of it.
-const lasting = ({ cleared, shown, ties, residents, teams }) => JSON.stringify({ cleared, shown, ties, teams, residents: residents.map(({ id, look, name }) => ({ id, look, name })) });
+const lasting = ({ cleared, shown, ties, residents, teams, holds, stays }) => JSON.stringify({ cleared, shown, ties, teams, holds, stays, residents: residents.map(({ id, look, name }) => ({ id, look, name })) });
 const frozen = (value) => { if (value && typeof value === 'object') { Object.values(value).forEach(frozen); Object.freeze(value); } return value; };
 
 export default (test) => {
@@ -36,13 +36,16 @@ export default (test) => {
   test('일을 많이 시켜도 남는 것은 같고, 쉬는 날은 아무것도 줄이지 않는다', () => {
     const lived = (works) => {
       const village = made();
+      village.data.cleared = 3; // a place for a regular
       for (let day = 5; day < 35; day += 1) {
         village.tick(noon(day));
         for (let i = 0; i < works; i += 1) work(village, 'a', noon(day) + i * MIN / 4);
+        village.tendPosts(true, noon(day));
       }
       return village.data;
     };
     check(lasting(lived(0)) === lasting(lived(100)), '일의 수가 마을에 남습니다');
+    check(lived(100).holds[0].id === 'r1' && lived(100).stays.length === 1, '일이 단골을 정하는 데 듭니다');
     // The owner puts away one note on each of three days, whether it stands for one work or for a hundred.
     const put = (works) => {
       const village = made();

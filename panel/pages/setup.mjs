@@ -77,8 +77,8 @@ export function botPage(ui, id) {
     node.append(...['is-done', 'is-bad', 'is-knocked'].map((kind, i) => { const one = el('span', '', t.daysKey[i]); one.prepend(el('i', kind)); return one; }));
     return node;
   }
-  function place(spot) {
-    const row = told(wholePlace(spot, 1), `${t.itsPlace}: ${t.places[spot]}`, null, () => ui.go('village', `[data-place="${spot}"]`));
+  function place({ place: spot, days }) {
+    const row = told(wholePlace(spot, 1), `${t.itsPlace}: ${t.places[spot]}`, t.postDay(days), () => ui.go('village', `[data-place="${spot}"]`));
     row.dataset.go = spot;
     return row;
   }
@@ -95,7 +95,7 @@ export function botPage(ui, id) {
       const bot = find(state);
       const { name, given, nick, look, away, linked, chosen, days } = bot;
       const shown = days.find(({ day }) => day === picked) ?? days.findLast(({ kind, knocked }) => kind || knocked) ?? days.at(-1);
-      const spot = state.lots.find((lot) => lot.full && lot.id === bot.spot)?.id;
+      const post = state.posts.find((one) => one.id === id && one.up);
       const teams = state.teams.filter(({ id: team, members }) => members.length || team === chosen);
       return [
         ['top', name, () => top(name, ui.back)],
@@ -106,7 +106,7 @@ export function botPage(ui, id) {
         ['day', shown, () => el('p', 'pad', `${t.newsDay(dateOf(shown.day))}: ${saysOf(shown).map((one) => one.replaceAll(' ', '\u00a0')).join('\u00a0· ')}`)], // a number stays with its word
         ['how', null, () => el('p', 'soft pad', `${t.daysHow} ${t.daysNote}`)],
         ...(away ? [] : [ // it has no window, and no place is kept for it
-          ...(spot ? [['place', spot, () => place(spot)]] : []),
+          ...(post ? [['place', post, () => place(post)]] : []),
           ['see', null, () => wide('see', t.seeWindow, () => ui.go('village', `[data-bot="${id}"]`))],
         ]),
         linked ? ['chat', null, () => wide('chat', t.openChat, () => ui.on.visit(id))] : ['unlinked', null, () => el('p', 'soft pad', t.unlinked)],

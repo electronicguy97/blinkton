@@ -160,8 +160,8 @@ export default (test, openPage) => {
     await night.press('.undo button');
     await night.press('[data-tab="village"]');
     await night.press('[data-place="garden"]');
-    await night.press('.card .told');
-    await night.press('.told:last-child');
+    await night.press('.card [data-change]');
+    await night.press('[data-pick="r6"]');
     check((await night.text('.over + .toast')).includes('아침에 쉬러 나갑니다'), '밤에 단골을 정하면 아무 말이 없습니다');
     check(night.problems.length === 0, night.problems.join());
     await night.close();

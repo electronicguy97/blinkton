@@ -7,8 +7,8 @@ export function createOutings() {
   let seats = new Map(); // bot id to { place, seat }
   // people: see village.people. places: [{ id, seats: how many, row }], where to sit first; the seats of one place, and
   // places with neighbouring numbers in one row, [row, number], are side by side. ties: see village.ties, the bots that
-  // did work together sit side by side. first: bots that go before others. Out: the seats of all that are outside.
-  return (people, places, hour, { ties = [], first = [], time = Date.now() } = {}) => {
+  // did work together sit side by side. first: bots that go before others. own: bot id to the place the village gave it. Out: the seats of all that are outside.
+  return (people, places, hour, { ties = [], first = [], own = new Map(), time = Date.now() } = {}) => {
     const goes = ({ status, away, linked, note, since }) => status === 'rest' && !away && linked !== false && // a bot that is gone only waits until its notes are read
       (!note || !since || time - since >= SOON);
     const out = hour === 'night' ? [] : people.filter(goes); // at night everybody sleeps at home
@@ -22,6 +22,10 @@ export function createOutings() {
     const waits = (id) => may.has(id) && !seats.has(id) && seats.size < OUT;
     for (const [place, id] of regular) if (may.has(id) && !seats.has(id)) { // its place is empty for nobody else
       const [seat] = free(id).filter((one) => one.place === place); if (seat) sit(id, seat); }
+    for (const [id, place] of own) if (waits(id)) { // no seat is kept for it, but it looks there first
+      const seat = free(id).find((one) => one.place === place);
+      if (seat) sit(id, seat);
+    }
 
     const beside = (a, b) => (a.place === b.place ? a.seat !== b.seat : Boolean(a.row && b.row) && a.row[0] === b.row[0] && Math.abs(a.row[1] - b.row[1]) === 1);
     const taken = new Set();

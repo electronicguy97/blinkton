@@ -56,6 +56,9 @@ async function two(slow) {
 export default (test) => {
   test('두 패널에서 차례로 한 일이 모두 남는다', async () => {
     const [storage, a, b] = await two();
+    a.village.data.cleared = 2;
+    await a.save();
+    await b.save(true);
     a.village.plant(0, 'red', T);
     a.village.agent(work('x', 1));
     await a.save();
@@ -64,18 +67,19 @@ export default (test) => {
     b.village.drop(['day'], T);
     await b.save();
     a.village.clear('r1', a.village.notes('r1'), T);
-    a.village.regular('garden', 'r1');
+    a.village.regular('garden', { id: 'r1', home: 'x' });
     await a.save();
     const { beds, residents: [x, y], cleared, guests } = await read(storage);
-    assert.deepEqual([beds[0]?.colour, x.notes.length, x.spot, y.notes.length, y.nick, cleared, guests?.here.length > 0], ['red', 0, 'garden', 1, '둘째', 1, true]);
+    assert.deepEqual([beds[0]?.colour, x.notes.length, x.spot, y.notes.length, y.nick, cleared, guests?.here.length > 0], ['red', 0, 'garden', 1, '둘째', 3, true]);
   });
 
   test('단골을 바꾸는 사이 새 봇이 사라져도 원래 단골이 남는다', async () => {
     const [storage, a, b] = await two();
-    a.village.regular('garden', 'r1');
+    a.village.data.cleared = 3;
+    a.village.regular('garden', { id: 'r1', home: 'x' });
     await a.save();
     await b.save(true);
-    b.village.regular('garden', 'r2');
+    b.village.regular('garden', { id: 'r2', home: 'y' });
     a.village.gone('y');
     await a.save();
     await b.save();
