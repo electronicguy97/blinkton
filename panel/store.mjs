@@ -55,6 +55,23 @@ export function paced(storage) {
   };
 }
 
+// Until the village is open, what could not be read is asked again, for as long as it takes: a failed read must never pass for
+// nothing being there. Only reads: a write may have been done though its answer was lost. An answer that comes too late is not heard.
+export function patient(storage) {
+  let opening = true;
+  const read = (method) => async (...args) => {
+    for (let tries = 1; opening; tries += 1) {
+      let late;
+      try {
+        return await Promise.race([storage[method](...args), new Promise((_, fail) => { late = setTimeout(() => fail(new Error('no answer')), 5000); })]);
+      } catch (error) { if (error instanceof SyntaxError) throw error; } finally { clearTimeout(late); } // that one is torn, and stays so
+      await wait(Math.min(5000, 1000 * tries));
+    }
+    return storage[method](...args);
+  };
+  return { get: read('get'), keys: read('keys'), set: (...args) => storage.set(...args), delete: (...args) => storage.delete(...args), opened() { opening = false; } };
+}
+
 // Even one bot's notes can span pages. Count UTF-8 including the extra quotes and
 // escapes when the storage bridge sends a JSON string. Orca counts the raw string.
 function pagesOf(text) {
@@ -230,7 +247,7 @@ async function write(storage, last, parts, retire, jump, before) {
   let late;
   try {
     for (const [name, text] of changed) await put(name, text);
-    before?.(head);
+    await before?.(head);
     await put(nameOf(head), head);
     // Nothing may take long between the last look and the head: it would write over what was saved meanwhile.
     for (let tries = 5; ; tries -= 1) {
@@ -278,6 +295,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
   if (last.lost) await keepLost(last.lost).catch(() => {}); // the first save tries again
   let unread = last.lost;
   let lost = unread && 'some';
+  let unsure = false; // whether no village was found. Orca says the same when it cannot read its file, so that is looked at once more.
   if (!data) {
     let saved = await getHead(storage, 'village');
     for (let tries = 2; tries && saved != null && !isOld(saved); tries -= 1) { await wait(1000); saved = await getHead(storage, 'village'); }
@@ -290,6 +308,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
     if (saved == null) {
       data = { ...emptyVillage(), version: 2 };
       lost &&= 'all';
+      unsure = true;
     } else {
       data = migrate(saved);
       if (!isWhole(saved, data)) tell(data, 'some', []);
@@ -363,7 +382,22 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         next = performance.now() + rest();
         began = Date.now();
         from = last.head;
-        last = await write(storage, last, job.parts, retire, jump, ({ check }) => { mine.add(check); job.log?.wrote(mark, check); });
+        last = await write(storage, last, job.parts, retire, jump, async ({ check }) => {
+          // Before the head, which would hide that village. A list of keys has the pages written just now, or it could not be read.
+          if (unsure) {
+            const names = await storage.keys();
+            if (!names.length) throw new Error('storage could not be read');
+            let saved = null;
+            for (let tries = 3; tries && saved == null && names.includes('village'); tries -= 1) {
+              if (tries < 3) await wait(1000);
+              saved = await getHead(storage, 'village');
+            }
+            if (saved != null && isOld(saved)) throw Object.assign(new Error('there was a village'), { saved });
+            unsure = false;
+          }
+          mine.add(check);
+          job.log?.wrote(mark, check);
+        });
         if (!job.log) return;
         if (last.late) {
           const over = await writtenOver(began, from);
@@ -376,6 +410,15 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
         done();
         return true; // the head is the one written here
       } catch (error) {
+        if (error.saved && job.log) {
+          const older = migrate(error.saved);
+          if (!isWhole(error.saved, older)) tell(older, 'some', []);
+          unsure = false;
+          job.log.adopt(older, []);
+          last = null;
+          take();
+          continue;
+        }
         if ((error !== RACED && error !== OVER) || tries === 1) throw error;
         if (error === RACED) last = null;
       }

@@ -1,12 +1,12 @@
 // Puts the parts together: a source reports to the village, the store keeps it, and the view draws it.
 import { PLACE_W, STEP } from './art/road.mjs';
 import { createOutings, sideBySide } from './outings.mjs';
-import { K } from './parts.mjs';
 import { lotsOf, shownOf } from './rules.mjs';
 import { pairOf } from './teams.mjs';
 import { logged } from './log.mjs';
 import { createVillage } from './village.mjs';
-import { keeper, openStore, paced } from './store.mjs';
+import { el, K } from './parts.mjs';
+import { keeper, openStore, paced, patient } from './store.mjs';
 import { createView } from './view.mjs';
 import { language, speak, t } from './words.mjs';
 
@@ -31,13 +31,27 @@ export function skiesSince(from, to = Date.now(), fast = false) {
 }
 
 export async function startApp(root, source, bridge) {
-  const storage = paced(bridge);
-  const chosen = await storage.get('language');
-  speak(chosen);
   const isSeen = () => root.clientWidth > 0 && !document.hidden;
+  const reads = patient(bridge);
+  const storage = paced(reads);
+  // While the village cannot be read yet the panel is not left blank.
+  const say = (word) => { const line = el('p', 'hello', t[word]); line.setAttribute('role', 'status'); root.className = ''; root.replaceChildren(line); };
+  const waits = [setTimeout(say, 1500, 'opening'), setTimeout(say, 20000, 'broken')];
+  let chosen;
+  let sky;
+  let store;
+  try {
+    chosen = await storage.get('language');
+    speak(chosen);
+    sky = await storage.get('sky') === 'fast' ? 'fast' : 'now';
+    store = await openStore(storage, undefined, () => (isSeen() ? 1800 : 5000)); // the panel that is seen hears the same
+  } catch (error) {
+    say('broken');
+    throw error;
+  } finally { for (const wait of waits) clearTimeout(wait); }
+  reads.opened();
+  root.replaceChildren();
   let first = !chosen; // until a language is chosen
-  let sky = await storage.get('sky') === 'fast' ? 'fast' : 'now';
-  const store = await openStore(storage, undefined, () => (isSeen() ? 1800 : 5000)); // the panel that is seen hears the same
   const village = logged(createVillage(store.data));
   const settings = keeper(storage, () => draw());
   let unkept = false; // whether the town could not be saved. The next change tries again.

@@ -105,4 +105,73 @@ export default (test, openPage) => {
     check(some.greeting()?.n === 1, '첫날에 인사하지 않습니다');
     check(createVillage(structuredClone(some.data)).greeting()?.n === 1, '읽기 전에 다시 열면 인사가 사라집니다');
   });
+
+  // As Orca answers: when it cannot read the file it says that there is nothing, and refuses to write.
+  test('0.1의 마을을 잠깐 읽지 못해 없다고 들었어도 빈 마을이 그것을 가리지 않는다', async () => {
+    const old = { version: 1, next: 2, seen: {}, cleared: 3, residents: [{ id: 'r1', home: 'a', name: 'a', nick: '별명', notes: [{ outcome: 'done', at: T, pane: 'p' }] }] };
+    for (const until of ['opened', 'saved once in vain']) {
+      const values = { village: structuredClone(old) };
+      let shut = true;
+      const real = memory(values);
+      const storage = { ...real, get: async (key) => (shut ? null : real.get(key)), keys: async () => (shut ? [] : real.keys()), set: async (key, value) => { if (shut) throw new Error('storage could not be read'); return real.set(key, value); } };
+      const store = await openStore(storage, undefined, () => 0);
+      const village = logged(createVillage(store.data));
+      village.place({ home: 'b', name: 'b', bot: true });
+      const save = () => store.save(village.data, { log: village });
+      if (until !== 'opened') { let failed = false; await save().catch(() => { failed = true; }); check(failed, '저장하지 못한 것을 모릅니다'); }
+      shut = false;
+      await save();
+      for (const data of [village.data, (await openStore(real)).data]) check(data.residents.map(({ home, nick }) => `${home}${nick ?? ''}`).join() === 'a별명,b' && data.cleared === 3 && data.residents[0].notes.length === 1, `${until}: 마을이 ${JSON.stringify(data.residents)}`);
+      createVillage((await openStore(real)).data).news();
+      village.news();
+      check(JSON.stringify(values.village) === JSON.stringify(old), '0.1의 자료가 바뀝니다');
+    }
+    // A village of 0.2 likewise.
+    const real = memory();
+    const first = await openStore(real, undefined, () => 0);
+    const village = createVillage(first.data);
+    village.place({ home: 'a', name: 'a', bot: true });
+    await first.save(village.data);
+    let shut = true;
+    const store = await openStore({ ...real, get: async (key) => (shut ? null : real.get(key)), keys: async () => (shut ? [] : real.keys()) }, undefined, () => 0);
+    const other = logged(createVillage(store.data));
+    other.place({ home: 'b', name: 'b', bot: true });
+    shut = false;
+    await store.save(other.data, { log: other });
+    check((await openStore(real)).data.residents.map(({ home }) => home).join() === 'a,b', '0.2의 마을을 가립니다');
+  });
+
+  const ORCA = (more) => `{
+    const on = {}; window.writes = [];
+    window.orca = { on(event, handler) { on[event] = handler; if (event === 'workspace.changed') handler({ context: null }); }, host: { call: async () => ({ agents: [] }) },
+      storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), set: async (key, value) => { writes.push(key); localStorage.setItem(key, JSON.stringify(value)); }, delete: async (key) => localStorage.removeItem(key), keys: async () => Object.keys(localStorage) } };
+    ${more} }`;
+  const KEPT = `localStorage.language ??= '"ko"'; localStorage.village ??= JSON.stringify({ version: 1, next: 2, seen: {}, cleared: 3, residents: [{ id: 'r1', home: 'a', name: 'a', nick: '별명', bot: true, notes: [] }] });`;
+  for (const [what, key, answer] of [['언어를 읽다 실패해도', 'language', `Promise.reject(Object.assign(new Error('no'), { code: 'unavailable' }))`], ['마을의 머리를 읽다 실패해도', 'v2.head', `Promise.reject(Object.assign(new Error('no'), { code: 'timeout' }))`],
+    ['0.1의 마을을 읽다 실패해도', 'village', `Promise.reject(new Error('no'))`], ['언어를 묻는 말에 대답이 없어도', 'language', 'new Promise(() => {})'], ['0.1의 마을을 묻는 말에 대답이 없어도', 'village', 'new Promise(() => {})']]) {
+    test(`열 때 ${what} 다시 읽어 옛 마을을 열고, 그 전에는 아무것도 쓰지 않으며, 여는 중이라고 한다`, async () => {
+      const page = await openPage('tests/statuses.html', { width: 219, still: true, before: ORCA(`${KEPT} const { get } = orca.storage; window.broken = true;
+        orca.storage.get = (key) => (broken && key === '${key}' ? ${answer} : get(key));`) });
+      await page.until(`!!document.querySelector('.hello')?.textContent.match(/마을을 여는 중|Opening your village/)`, '여는 중이라고 하지 않습니다', 5000);
+      await page.noSideScroll('여는 중');
+      check(await page.evaluate('writes.length') === 0, `읽기 전에 씁니다: ${await page.evaluate('writes.join()')}`);
+      await page.evaluate('broken = false');
+      await page.until(`!!document.querySelector('.home')`, '마을이 열리지 않습니다', 12000);
+      check((await page.text('.home .plate')) === '별명' && !(await page.evaluate(`!!document.querySelector('.hello')`)), '옛 마을이 아닙니다');
+      check((await page.town()).cleared === 3, '치운 수가 다릅니다');
+      return page;
+    });
+  }
+
+  test('열지 못한 채 오래 지나면 그렇다고 하고, 더 새 판의 마을이면 다시 읽지 않고 바로 그렇다고 한다', async () => {
+    const page = await openPage('tests/statuses.html', { still: true, before: ORCA(`${KEPT} orca.storage.get = async (key) => { window.asks = (window.asks ?? 0) + 1; throw new Error('no'); }; { const wait = setTimeout; window.setTimeout = (job, ms, ...more) => wait(job, ms / 10, ...more); }`) });
+    await page.until(`(document.querySelector('.hello')?.textContent ?? '').match(/Couldn’t open|열지 못했습니다/) !== null`, '열지 못한다고 하지 않습니다', 5000);
+    const asks = await page.evaluate('asks');
+    await page.until(`asks > ${asks}`, '더 읽지 않습니다', 3000);
+    check(await page.evaluate('writes.length') === 0, '읽지 못했는데 씁니다');
+    await page.close();
+    const newer = await openPage('demo/index.html', { before: `localStorage.village = JSON.stringify({ version: 3 });` });
+    await newer.until(`(document.querySelector('.hello')?.textContent ?? '').match(/Couldn’t open|열지 못했습니다/) !== null`, '새 판의 마을을 열지 못한다고 하지 않습니다', 1500);
+    await newer.close();
+  });
 };

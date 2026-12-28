@@ -243,6 +243,7 @@ export const WORDS = {
     startedAnew: 'Your village couldn’t be read, so a new one began. The old data is kept.',
     lost: 'Couldn’t check the mail between bots.',
     notOpened: 'Couldn’t open that chat.',
+    opening: 'Opening your village…',
     broken: 'Couldn’t open the village. Close the panel and open it again. Your village is safe.',
   },
   ko: {
@@ -481,6 +482,7 @@ export const WORDS = {
     startedAnew: '마을을 읽지 못해 새로 시작했습니다. 옛 자료는 남겨 두었습니다.',
     lost: '봇끼리 오간 편지를 확인하지 못했습니다.',
     notOpened: '이 봇의 대화를 열지 못했습니다.',
+    opening: '마을을 여는 중입니다.',
     broken: '마을을 열지 못했습니다. 패널을 닫았다가 다시 열어 주세요. 저장된 마을은 그대로 있습니다.',
   },
 };
