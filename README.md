@@ -60,7 +60,7 @@ A look stays as it is when `SOUL.md` changes. **Remake from SOUL**, on the bot's
 
 ## What it saves
 
-One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot, with a short mark for each work so it is counted once), who asked whom how often and when they last did, daily counts for the last 14 days, which bot was the regular of which place and for how many days, the day a bot moved in, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. The village as it was before the last changes is kept beside it, as well as what could once not be read, as long as there is room, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
+One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot, with a short mark for each work so it is counted once), who asked whom how often and when they last did, daily counts for the last 14 days, which bot was the regular of which place and for how many days, the day a bot moved in, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. It also keeps the days and times it counts with: when you last opened the village, when a regular was chosen, began and ended, when a place last got a regular by itself, the day from which quiet bots are looked for, when a place was last finished, when an agent's state began, when the last message it counted was sent, when guests came, and when a damaged village was last repaired. The notes you put away last stay there too, with the time. The village as it was before the last changes is kept beside it, as well as what could once not be read, as long as there is room, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
 
 Nothing leaves your computer. There is no network request, no account, no tracking and no model call.
 
@@ -76,7 +76,7 @@ What Blinkton does with it:
 
 It also asks for four permissions: agent status, reading workspaces, changing workspaces (used only to bring a workspace to the front: for an agent that is not a bot, or when a bot's chat is not known or doesn't open) and its own storage.
 
-All of it is in [`worker/`](worker), about 220 lines.
+All of it is in [`worker/`](worker).
 
 ## Known limits
 
