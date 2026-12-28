@@ -66,10 +66,15 @@ export function botPage(ui, id) {
     node.append(...days.map((one) => {
       const cell = button([one.kind && `is-${one.kind}`, one.knocked && 'is-knocked'].filter(Boolean).join(' '), undefined, () => { picked = one.day; ui.redraw(); });
       cell.dataset.day = one.day;
-      cell.setAttribute('aria-label', [t.day(dateOf(one.day)), ...saysOf(one)].join(', '));
+      cell.setAttribute('aria-label', [t.newsDay(dateOf(one.day)), ...saysOf(one)].join(', '));
       cell.setAttribute('aria-pressed', one === shown);
       return cell;
     }));
+    return node;
+  }
+  function key() { // what the colours say
+    const node = el('p', 'soft pad key');
+    node.append(...['is-done', 'is-bad', 'is-knocked'].map((kind, i) => { const one = el('span', '', t.daysKey[i]); one.prepend(el('i', kind)); return one; }));
     return node;
   }
   function place(spot) {
@@ -97,10 +102,11 @@ export function botPage(ui, id) {
         ['portrait', [look, ui.width()], () => { const node = el('div', 'portrait'); node.append(portrait(look, ui.width())); return node; }],
         ['days', null, () => title(t.days)],
         ['week', [days, shown], () => week(days, shown)],
+        ['key', null, key],
         ['day', shown, () => el('p', 'pad', `${t.newsDay(dateOf(shown.day))}: ${saysOf(shown).map((one) => one.replaceAll(' ', '\u00a0')).join('\u00a0· ')}`)], // a number stays with its word
-        ['missed', null, () => el('p', 'soft pad', t.daysNote)],
+        ['how', null, () => el('p', 'soft pad', `${t.daysHow} ${t.daysNote}`)],
         ...(away ? [] : [ // it has no window, and no place is kept for it
-          ['place', spot, () => (spot ? place(spot) : el('p', 'pad', `${t.itsPlace}: ${t.itsPlaceNone}`))],
+          ...(spot ? [['place', spot, () => place(spot)]] : []),
           ['see', null, () => wide('see', t.seeWindow, () => ui.go('village', `[data-bot="${id}"]`))],
         ]),
         linked ? ['chat', null, () => wide('chat', t.openChat, () => ui.on.visit(id))] : ['unlinked', null, () => el('p', 'soft pad', t.unlinked)],

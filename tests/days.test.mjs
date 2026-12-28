@@ -10,7 +10,7 @@ const seeded = (more) => ({ before: `if (!sessionStorage.seeded) { sessionStorag
 const cell = (ago) => `.week [data-day="${day(ago)}"]`;
 const label = (page, ago) => page.evaluate(`document.querySelector('${cell(ago)}').getAttribute('aria-label')`);
 const chosen = (page) => page.evaluate(`[...document.querySelectorAll('.week [aria-pressed="true"]')].map((one) => one.dataset.day).join()`);
-const told = async (page) => (await page.text('.week + p')).replaceAll('\u00a0', ' '); // a number does not part from its word
+const told = async (page) => (await page.text('.key + p')).replaceAll('\u00a0', ' '); // a number does not part from its word
 const openBot = async (page, id) => { await page.press('[data-tab="setup"]'); await page.press(`[data-person="${id}"]`); };
 
 export default (test, openPage) => {
@@ -68,12 +68,14 @@ export default (test, openPage) => {
     check(places.every(([, , w, h]) => w >= 24 && h >= 24), '칸이 누르기에 작습니다');
     check(await chosen(page) === day(1), `기록이 있는 마지막 날이 아니라 ${await chosen(page)}이 골라져 있습니다`);
     const full = [t.dayDone(12), t.dayFailed(10), t.dayStopped(11), t.dayUnknown(13), t.dayKnocked];
-    check(await label(page, 4) === [t.day(date(4)), ...full].join(', '), `읽히는 이름이 "${await label(page, 4)}"`);
-    check(await label(page, 0) === `${t.day(date(0))}, ${t.dayNone}`, `빈 날의 이름이 "${await label(page, 0)}"`);
+    check(await label(page, 4) === [t.newsDay(date(4)), ...full].join(', '), `읽히는 이름이 "${await label(page, 4)}"`);
+    check(await label(page, 0) === `${t.newsDay(date(0))}, ${t.dayNone}`, `빈 날의 이름이 "${await label(page, 0)}"`);
     check(await page.evaluate(`[4, 3, 2, 1, 0].map((ago) => document.querySelectorAll('.week button')[13 - ago].className).join('|')`) === 'is-bad is-knocked|is-done|is-unknown|is-knocked|', '칸의 모양이 다릅니다');
     const colour = (ago) => page.evaluate(`getComputedStyle(document.querySelector('${cell(ago)}')).backgroundColor`);
     check(await colour(2) === 'rgb(107, 127, 140)' && await colour(3) !== await colour(2), `결과 모름만 있는 날이 ${await colour(2)}`);
     check(await page.evaluate(`document.querySelector('.week').getAttribute('aria-label')`) === t.days, '묶음의 이름이 없습니다');
+    check(await page.evaluate(`[...document.querySelectorAll('.week + .key span')].map((one) => one.textContent).join('|')`) === t.daysKey.join('|'), '색 설명이 없습니다');
+    check(await page.text('.key + p + p') === `${t.daysHow} ${t.daysNote}`, `설명이 "${await page.text('.key + p + p')}"`);
     await page.press(cell(4));
     check(await told(page) === `${t.newsDay(date(4))}: ${full.join(' · ')}` && await chosen(page) === day(4), `고른 날이 "${await told(page)}"`);
     check(await page.evaluate('document.activeElement.dataset.day') === day(4), '고른 칸의 초점이 풀립니다');
@@ -97,7 +99,7 @@ export default (test, openPage) => {
     await page.key('Tab', 9);
     check(await page.evaluate('document.activeElement.dataset.day') === day(1), 'Tab이 다음 날로 가지 않습니다');
     await page.key('Enter', 13, '\r');
-    check(await chosen(page) === day(1) && (await told(page)).endsWith(': 답을 기다림'), `Enter로 고른 날이 "${await told(page)}"`);
+    check(await chosen(page) === day(1) && (await told(page)).endsWith(': 답을 기다리기 시작함'), `Enter로 고른 날이 "${await told(page)}"`);
     await page.evaluate(work);
     check(await chosen(page) === day(1) && await page.evaluate('document.activeElement.dataset.day') === day(1) && (await label(page, 0)).endsWith('끝남 2'), '새 일이 생기자 고른 날이나 초점이 바뀝니다');
     return page;
@@ -109,8 +111,8 @@ export default (test, openPage) => {
     await page.evaluate(`fake.place({ home: 'quiet', name: '조용이' })`);
     await openBot(page, 'r2');
     check(await page.evaluate(`[...document.querySelectorAll('.week button')].every((one) => !one.className)`) && await chosen(page) === day(0), '기록이 없는데 칸이 차 있습니다');
-    check((await told(page)).endsWith(': 기록 없음') && await page.text('.week + p + p') === '패널이 닫힌 동안의 일은 빠질 수 있습니다.', `"${await told(page)}"`);
-    check((await page.text('.page')).includes('단골인 곳: 아직 없습니다'), '단골인 곳이 없다고 말하지 않습니다');
+    check((await told(page)).endsWith(': 기록 없음') && (await page.text('.key + p + p')).endsWith('깜빡동을 닫아 둔 동안의 일은 빠질 수 있습니다.'), `"${await told(page)}"`);
+    check(!(await page.text('.page')).includes('단골인 곳'), '단골이 아닌데 단골인 곳이 나옵니다');
     await page.shot('days-none-219');
     return page;
   });

@@ -14,6 +14,9 @@ export default (test, openPage) => {
     await type(page, '봇 3');
     const lit = await page.evaluate(`[...document.querySelectorAll('.home:not(.is-dim)')].sort((a, b) => a.offsetTop - b.offsetTop || a.offsetLeft - b.offsetLeft).map((h) => h.dataset.bot).join()`);
     check(lit.split(',').length === 10, `밝은 창문이 ${lit}`);
+    const { x, y } = await page.evaluate(`(() => { const b = document.querySelector('.tools input').getBoundingClientRect(); return { x: b.right - 14, y: b.top + b.height / 2 }; })()`);
+    for (const type of ['mousePressed', 'mouseReleased']) await page.cdp('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 });
+    check(await page.evaluate(`document.querySelector('.tools input').value`) === '봇 3', '칸 안에 브라우저의 X가 또 있습니다');
     await page.evaluate(`document.querySelector('.page').scrollTop = 0`);
     await enter(page);
     check(await focused(page) === lit.split(',')[0], `초점이 ${await focused(page)}, 밝은 첫 창문은 ${lit}`);
