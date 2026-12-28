@@ -390,6 +390,7 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
           if (unsure) {
             const names = await storage.keys();
             if (!names.length) throw new Error('storage could not be read');
+            if (names.some(isSave) && !last.lost) throw RACED; // there was a village of 0.2, and nobody looked at that save yet
             let saved = null;
             for (let tries = 3; tries && saved == null && names.includes('village'); tries -= 1) {
               if (tries < 3) await wait(1000);
