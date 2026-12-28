@@ -422,9 +422,11 @@ export async function openStore(bridge, jump = () => Math.floor(Math.random() * 
               if (nulls === null || performance.now() - nulls < empty) throw new Error('storage could not be read');
             }
             // What the last look at the village missed can be read again: then that village opens, and none is written before it.
-            for (const one of [...(last.lost ?? []), ...[...seen.found].filter(([name]) => isSave(name)).map(([, list]) => list)]) {
-              if (valid(one) && await readPart(storage, one, 'town')) throw await read(storage, one) ? RACED : PARTLY;
-            }
+            // Told from what was read just now, for asked again it may fail again.
+            const known = new Set((last.lost ?? []).map(({ check }) => check));
+            if ([...seen.found].some(([name, list]) => isSave(name) && valid(list) && !known.has(list.check))) throw RACED;
+            const had = { get: async (name) => seen.found.get(name) ?? null };
+            for (const one of last.lost ?? []) if (await readPart(had, one, 'town')) throw await read(had, one) ? RACED : PARTLY;
             const saved = seen.found.get('village');
             if (saved != null && isOld(saved)) throw Object.assign(new Error('there was a village'), { saved });
             unsure = false;

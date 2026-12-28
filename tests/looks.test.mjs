@@ -126,6 +126,29 @@ export default (test, openPage) => {
     }));
   });
 
+  test('저장소를 통째로 읽지 못하는 때가 어떻게 섞여도 새 마을이 옛 마을을 가리지 않는다', async () => {
+    // Every read finds the whole file or nothing. Which ones fail comes from a row of numbers that is the same every time.
+    await Promise.all(Array.from({ length: 300 }, async (_, seed) => {
+      let n = seed * 7919 + 1;
+      const chance = () => { n = (n * 48271) % 2147483647; return n / 2147483647; };
+      const real = memory();
+      const first = await opened(real);
+      first.village.place({ home: 'a', name: 'a', bot: true });
+      await first.save();
+      if (seed % 3 === 0) delete real.values['v2.head'];
+      if (seed % 3 === 1) for (const key of Object.keys(real.values)) if (key.startsWith('v2.notes.')) real.values[key] = 'broken';
+      let shut = true; // while it opens
+      const fails = () => shut || chance() < .2 + (seed % 5) * .15;
+      const { village, save } = await opened({ ...real, get: async (key) => (fails() ? null : real.get(key)), keys: async () => (fails() ? [] : real.keys()) }, 1);
+      shut = false;
+      village.place({ home: 'b', name: 'b', bot: true });
+      const end = Date.now() + 12000;
+      while (Date.now() < end && !(await save().then(() => true, () => false)));
+      const homes = (await openStore(real)).data.residents.map(({ home }) => home).join();
+      check(homes.split(',').includes('a'), `${seed}: ${homes}`);
+    }));
+  });
+
   test('쪽지가 깨진 저장본의 마을 칸이 뒤늦게 되살아나면 빈 마을로 가리지 않고 살려 연다', async () => {
     await Promise.all(Array.from({ length: 16 }, async (_, times) => {
       const real = memory();
