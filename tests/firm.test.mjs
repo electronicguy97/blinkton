@@ -1,4 +1,5 @@
 // What three models found in 0.2.0. Villages of 0.1.0 and 0.2.0 are made by the code of those versions.
+import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { posix } from 'node:path';
 import { check } from './browser.mjs';
@@ -327,5 +328,31 @@ export default (test, openPage) => {
     check(saved.questions.length === 2, `질문이 ${saved.questions.length}개 남습니다`);
     messages.push(row(3));
     check(await soon(letters()) === 3 && await soon(letters()) === 3, '저장을 기다리느라 편지가 오지 않습니다');
+  });
+
+  test('0.2.0이 저장한 마을을 그대로 열고, 이 판이 저장한 마을도 0.2.0이 연다', async () => {
+    const old = await of('v0.2.0');
+    const storage = memory();
+    const first = await old.openStore(storage, undefined, () => 0);
+    const before = old.createVillage(first.data);
+    before.tick(T);
+    for (const home of ['a', 'b', 'c']) before.place({ home, name: home, bot: true });
+    before.call('r1', '별명');
+    before.join('r2', 'new');
+    before.plant(0, 'red', T);
+    before.agent({ home: 'c', key: 'long', pane: 'long', state: 'work', since: T, at: T });
+    before.letters([1, 2].map((n) => ({ n, id: `m${n}`, from: 'a', to: 'b', kind: 'ask', at: T + n })), T + 3);
+    for (let n = 0; n < 12; n += 1) before.agent(ended('abc'[n % 3], `k${n}`, T + n * 2 * HOUR, n % 4 ? 'done' : 'failed'));
+    before.clear('r1', before.notes('r1').slice(0, 1), T + DAY);
+    await first.save(before.data);
+    const store = await openStore(storage, undefined, () => 0);
+    assert.deepEqual(store.data, JSON.parse(JSON.stringify(before.data)), '0.2.0의 마을이 달라집니다');
+    const village = createVillage(store.data);
+    village.roster('c', [{ key: 'long', state: 'done', since: T + DAY, at: T + DAY }], T + 9 * DAY); // with the time it was heard
+    check(village.notes('r3').some(({ got }) => got === T + 9 * DAY), '받은 때를 적지 않습니다');
+    await store.save(village.data);
+    const back = await old.openStore(storage, undefined, () => 0);
+    assert.deepEqual(back.data, JSON.parse(JSON.stringify(village.data)), '0.2.0이 다르게 엽니다');
+    check(old.createVillage(back.data).people().length === 3, '0.2.0이 열지 못합니다');
   });
 };
