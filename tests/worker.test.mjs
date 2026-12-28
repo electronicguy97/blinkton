@@ -373,7 +373,7 @@ export default (test, openPage) => {
     check(first['대장'].role === 'cook' && first['별이'].role === 'music' && first['망치'].role === 'none', '지침서의 하는 일이 모습에 없습니다');
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
-    await page.press('.portrait + .wide');
+    await page.press('[data-look]');
     await page.press('.part .turn:last-child');
     await page.press('.stuck .keep');
     const mine = (await looks())['대장'];

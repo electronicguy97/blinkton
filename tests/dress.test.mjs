@@ -19,7 +19,7 @@ export default (test, openPage) => {
   const lookOfBot = async (page, id) => {
     await page.press('[data-tab="setup"]');
     await page.press(`[data-person="${id}"]`);
-    await page.press('.portrait + .wide');
+    await page.press('[data-look]');
   };
   for (const width of [219, 280, 350]) test(`직접 고른 모습이 창문에 나오고 다시 열어도 남는다 (폭 ${width})`, async () => {
     const page = await openPage('demo/index.html', { width, still: true });
@@ -37,7 +37,7 @@ export default (test, openPage) => {
     await page.press('.back');
     check(JSON.stringify(await lookOf(page, '대장')) === JSON.stringify(before), '돌아가기만 눌렀는데 모습이 바뀌었습니다');
     check(await page.evaluate('document.activeElement.textContent') === '모습 바꾸기', '돌아온 뒤 초점이 누른 곳에 있지 않습니다');
-    await page.press('.portrait + .wide');
+    await page.press('[data-look]');
     await turn(3);
     await page.press('.stuck .keep');
     const after = await lookOf(page, '대장');

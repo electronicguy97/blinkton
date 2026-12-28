@@ -1,9 +1,10 @@
 // The language, the bots and the sky, and the page of one bot.
 import { PIN } from '../art/icons.mjs';
 import { draw, H, W } from '../art/draw.mjs';
-import { button, choice, el, field, icon, paint, title, top } from '../parts.mjs';
+import { button, choice, dateOf, el, field, icon, paint, title, told, top } from '../parts.mjs';
 import { speechStrip } from '../speech.mjs';
 import { t } from '../words.mjs';
+import { wholePlace } from './garden.mjs';
 import { lookPage } from './look.mjs';
 import { botFace } from './team.mjs';
 
@@ -32,7 +33,14 @@ export function setup(ui) {
 
 export const portrait = (look, width) => paint(draw(look), W, H, Math.max(3, Math.min(5, Math.floor((width * 2 - 16) / W))));
 
+// What is known of a day, in words.
+function saysOf({ done, failed, stopped, unknown, knocked }) {
+  const all = [done && t.dayDone(done), failed && t.dayFailed(failed), stopped && t.dayStopped(stopped), unknown && t.dayUnknown(unknown), knocked && t.dayKnocked].filter(Boolean);
+  return all.length ? all : [t.dayNone];
+}
+
 export function botPage(ui, id) {
+  let picked = null; // a day the owner pressed
   const find = ({ people }) => people.find((bot) => bot.id === id);
 
   function teamChoice({ chosen, autoName }, teams) {
@@ -50,19 +58,55 @@ export function botPage(ui, id) {
     return node;
   }
 
+  // Two rows of seven days, today at the end.
+  function week(days, shown) {
+    const node = el('div', 'week');
+    node.setAttribute('role', 'group');
+    node.setAttribute('aria-label', t.days);
+    node.append(...days.map((one) => {
+      const cell = button([one.kind && `is-${one.kind}`, one.knocked && 'is-knocked'].filter(Boolean).join(' '), undefined, () => { picked = one.day; ui.redraw(); });
+      cell.dataset.day = one.day;
+      cell.setAttribute('aria-label', [t.day(dateOf(one.day)), ...saysOf(one)].join(', '));
+      cell.setAttribute('aria-pressed', one === shown);
+      return cell;
+    }));
+    return node;
+  }
+  function place(spot) {
+    const row = told(wholePlace(spot, 1), `${t.itsPlace}: ${t.places[spot]}`, null, () => ui.go('village', `[data-place="${spot}"]`));
+    row.dataset.go = spot;
+    return row;
+  }
+  function wide(name, text, press) {
+    const node = button('wide', text, press);
+    node.dataset[name] = id;
+    return node;
+  }
+
   return {
     className: 'list',
     about: (state) => Boolean(find(state)),
     blocks(state) {
       const bot = find(state);
-      const { name, given, nick, look, away, linked, chosen } = bot;
+      const { name, given, nick, look, away, linked, chosen, days } = bot;
+      const shown = days.find(({ day }) => day === picked) ?? days.findLast(({ kind, knocked }) => kind || knocked) ?? days.at(-1);
+      const spot = state.lots.find((lot) => lot.full && lot.id === bot.spot)?.id;
       const teams = state.teams.filter(({ id: team, members }) => members.length || team === chosen);
       return [
         ['top', name, () => top(name, ui.back)],
         ['portrait', [look, ui.width()], () => { const node = el('div', 'portrait'); node.append(portrait(look, ui.width())); return node; }],
-        ...(linked ? [] : [['unlinked', null, () => el('p', 'soft pad', t.unlinked)]]),
-        ['look', null, () => button('wide', t.changeLook, () => ui.open(lookPage, id))],
-        ...(bot.bot && linked ? [['remake', null, () => { const again = button('wide', t.remake, () => ui.on.remake(id)); again.dataset.remake = id; return again; }]] : []),
+        ['days', null, () => title(t.days)],
+        ['week', [days, shown], () => week(days, shown)],
+        ['day', shown, () => el('p', 'pad', `${t.newsDay(dateOf(shown.day))}: ${saysOf(shown).map((one) => one.replaceAll(' ', '\u00a0')).join('\u00a0· ')}`)], // a number stays with its word
+        ['missed', null, () => el('p', 'soft pad', t.daysNote)],
+        ...(away ? [] : [ // it has no window, and no place is kept for it
+          ['place', spot, () => (spot ? place(spot) : el('p', 'pad', `${t.itsPlace}: ${t.itsPlaceNone}`))],
+          ['see', null, () => wide('see', t.seeWindow, () => ui.go('village', `[data-bot="${id}"]`))],
+        ]),
+        linked ? ['chat', null, () => wide('chat', t.openChat, () => ui.on.visit(id))] : ['unlinked', null, () => el('p', 'soft pad', t.unlinked)],
+        ['more', null, () => title(t.moreHead)],
+        ['look', null, () => wide('look', t.changeLook, () => ui.open(lookPage, id))],
+        ...(bot.bot && linked ? [['remake', null, () => wide('remake', t.remake, () => ui.on.remake(id))]] : []),
         ['nick', null, () => title(t.nickname)],
         ['field', [given, nick], () => field(t.nickname, nick ?? '', { most: 20, placeholder: given ?? '' }, (text) => ui.on.call(id, text))],
         ['named', [given, nick], () => el('p', 'soft pad', nick && given ? t.realName(given) : t.nickSub)],

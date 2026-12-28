@@ -5,7 +5,7 @@
 import { CHOICES, pickAmong, traits } from './art/pick.mjs';
 import { isFlower, plant, plotsOf, put, take } from './garden.mjs';
 import { drop, FLOWER, GUEST_IDS } from './guests.mjs';
-import { choicesOf, choose, dayOf, finished, happen, lotsOf, orderOf, paperOf, shownOf } from './rules.mjs';
+import { choicesOf, choose, dayOf, finished, fortnight, happen, lotsOf, orderOf, paperOf, shownOf } from './rules.mjs';
 import { groupsOf, pairOf } from './teams.mjs';
 import { t } from './words.mjs';
 
@@ -503,11 +503,11 @@ export function createVillage(data = emptyVillage()) {
     unnamed: () => data.residents.filter(({ home, name }) => home && !name).map(({ home }) => home),
     homes: () => data.residents.filter(({ home }) => home).map(({ home }) => home),
     looksBeside: (id) => looksBeside(who(id)),
-    // Everybody, with what they do now and the notes on their sill.
-    people: () => data.residents.map((resident) => ({
+    // Everybody, with what they do now, the notes on their sill and what is known of their last 14 days.
+    people: (time = Date.now()) => data.residents.map((resident) => ({
       id: resident.id, name: shown(resident), given: resident.name ?? null, nick: resident.nick ?? null, look: resident.look,
       team: teamOf(resident), spot: resident.spot ?? null, autoName: resident.auto ? nameOfTeam(resident.auto) : null, why: whyThere(resident), chosen: resident.team ?? null, away: resident.away ?? false, linked: Boolean(resident.home), bot: resident.bot ?? false,
-      ...doing(resident.home), notes: resident.notes,
+      ...doing(resident.home), notes: resident.notes, days: fortnight(data, resident.id, time),
       note: ['failed', 'stopped'].find((outcome) => resident.notes.some((note) => note.outcome === outcome)) ?? (resident.notes.length ? 'done' : null),
     })),
     bots() { return this.people().filter(({ away }) => !away); },

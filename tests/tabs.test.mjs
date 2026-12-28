@@ -18,7 +18,7 @@ export default (test, openPage) => {
     check(await now() === 'village,0,0,0', '고른 탭을 눌러도 처음으로 가지 않습니다');
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r12"]');
-    await page.press('.portrait + .wide');
+    await page.press('[data-look]');
     await page.press('.back');
     check(await page.text('.page h1') === '봇 12', '앞 화면으로 돌아가지 않습니다');
     await page.press('.back');

@@ -5,16 +5,16 @@ import { drawOutline, GUESTS, sizeOf } from '../art/guests.mjs';
 import { drawCovered, drawPlace, PLACE_H, PLACE_W } from '../art/road.mjs';
 import { drawLot, LOT_H, LOT_W } from '../art/town.mjs';
 import { DOG_H, DOG_W, drawDog } from '../art/villager.mjs';
-import { button, el, face, icon, paint, title, told, top } from '../parts.mjs';
+import { button, dateOf, el, face, icon, paint, title, told, top } from '../parts.mjs';
 import { GUEST_IDS } from '../guests.mjs';
 import { LANTERNS, plan } from '../rules.mjs';
 import { t } from '../words.mjs';
 import { album, guest, guestPicture } from './album.mjs';
 import { bed, chooser, placeName, regularPick, thingName, thingPick, thingPicture, whereTo, wholePlace } from './garden.mjs';
 import { goal } from './notes.mjs';
+import { botPage } from './setup.mjs';
 
-const date = (day) => { const [year, month, n] = day.split('-').map(Number); return new Date(year, month - 1, n); };
-const dated = ({ from, to }) => (from === to ? t.newsDay(date(to)) : t.newsSpan(t.day(date(from)), t.day(date(to))));
+const dated = ({ from, to }) => (from === to ? t.newsDay(dateOf(to)) : t.newsSpan(t.day(dateOf(from)), t.day(dateOf(to))));
 
 const MOST = 3; // lines about what is new
 const hasNotes = ({ people }) => people.some(({ away, note }) => !away && note);
@@ -129,7 +129,10 @@ export function placeCard(ui, id) {
           return row;
         }]) : [['nobody', null, () => el('p', 'soft', t.nobodyHere)]]),
         ...(lot.full ? [
-          ...(regular || state.people.some(({ away }) => !away) ? [['regular', regular && [regular.name, regular.look], () => told(regular ? face(regular.look, 1) : el('span'), `${t.regular}: ${regular?.name ?? t.regularAuto}`, regular && t.regularSub, () => { ui.closeCard(); ui.open(regularPick, id); })]] : []),
+          ...(regular ? [
+            ['regular', [regular.id, regular.name, regular.look], () => { const row = told(face(regular.look, 1), `${t.regular}: ${regular.name}`, t.regularSub, () => ui.open(botPage, regular.id)); row.dataset.go = regular.id; return row; }],
+            ['change', null, () => { const change = button('wide', t.regularChange, () => ui.open(regularPick, id)); change.dataset.change = id; return change; }],
+          ] : state.people.some(({ away }) => !away) ? [['regular', null, () => told(el('span'), `${t.regular}: ${t.regularAuto}`, null, () => { ui.closeCard(); ui.open(regularPick, id); })]] : []),
           ['thing', thing, () => told(thing ? thingPicture(thing) : el('span'), `${t.thing}: ${thing ? thingName(thing) : t.thingNone}`, null, () => { ui.closeCard(); ui.open(thingPick, id); })],
         ] : []),
         ['close', null, () => button('wide', t.close, ui.closeCard)],

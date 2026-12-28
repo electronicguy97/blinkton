@@ -5,7 +5,7 @@
 import { bloom } from './garden.mjs';
 import { heard } from './teams.mjs';
 
-const DAYS = 14; // so many days are counted for the paper of the town
+const DAYS = 14; // so many days are counted, for the paper of the town and for each bot
 export const CUP = [30, 60, 120]; // minutes a light is on until each cup
 
 // The lots, in the order they are built unless the owner chooses. at: how many notes put away until each step. The last one
@@ -155,6 +155,18 @@ const RULES = {
 
 export function happen(data, fact) {
   for (const rule of RULES[fact.type]) for (const next of rule(data, fact) ?? []) happen(data, next);
+}
+
+// The last days of one bot, today at the end: [{ day, kind, done, failed, stopped, unknown, knocked }]. kind: 'bad' when a work
+// failed or was stopped, 'done' when one ended well, 'unknown' when nobody knows how any of them ended, null without a record.
+export function fortnight({ days = {} }, id, time) {
+  return Array.from({ length: DAYS }, (_, i) => {
+    const day = dayOf(time, DAYS - 1 - i);
+    const { works, knocked } = days[day] ?? {};
+    const { done = 0, failed = 0, stopped = 0, unknown = 0 } = works?.[id] ?? {};
+    const kind = failed || stopped ? 'bad' : done ? 'done' : unknown ? 'unknown' : null;
+    return { day, kind, done, failed, stopped, unknown, knocked: Boolean(knocked?.includes(id)) };
+  });
 }
 
 // The paper of the town: numbers of all days since the last one was read, up to yesterday. null before the first one.

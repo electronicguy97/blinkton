@@ -79,6 +79,9 @@ export function title(text, small) {
   return node;
 }
 
+// The date of a day as rules.mjs writes it.
+export const dateOf = (day) => { const [year, month, n] = day.split('-').map(Number); return new Date(year, month - 1, n); };
+
 // A row that tells one thing, and the way there. more: a line under it, if there is one.
 export function told(picture, says, more, go) {
   const row = button('told', undefined, go);

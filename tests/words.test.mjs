@@ -78,7 +78,7 @@ export default (test, openPage) => {
     await bare('봇 화면');
     await page.press('[data-door]');
     await bare('내보낸 봇');
-    await page.press('.portrait + .wide');
+    await page.press('[data-look]');
     await page.evaluate(`document.querySelector('textarea').value = 'x'`);
     await page.press('textarea + .foot button:last-child');
     await bare('모습 바꾸기');
@@ -183,7 +183,7 @@ export default (test, openPage) => {
     for (const tab of ['village', 'notes', 'mail', 'setup']) { await page.press(`[data-tab="${tab}"]`); await fits(tab); }
     await page.press('[data-person="r1"]');
     await fits('bot');
-    await page.press('.portrait + .wide');
+    await page.press('[data-look]');
     await fits('look');
     for (let part = 3; part <= 8; part += 1) for (let i = 0; i < 21; i += 1) {
       await page.evaluate(`document.querySelector('.part:nth-of-type(${part}) .turn:last-child').click()`);
