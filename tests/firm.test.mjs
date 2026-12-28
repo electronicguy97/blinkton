@@ -152,6 +152,55 @@ export default (test, openPage) => {
   const opened = async (storage) => { const store = await openStore(storage, undefined, () => 0); const village = logged(createVillage(store.data)); return { village, save: () => store.save(village.data, { log: village }) }; };
   const homes = (data) => data.residents.map(({ home, nick }) => `${home}${nick ?? ''}`).join();
 
+  for (const when of ['저장하기 전에', '저장에 한 번 실패한 뒤', '두 패널에서']) test(`옮긴 마을을 잠깐 읽지 못했다가 ${when} 다시 읽어도 0.1의 옛 마을이 새 마을을 덮지 않는다`, async () => {
+    const real = memory({ village: structuredClone(V1) });
+    const first = await opened(real);
+    await first.save();
+    first.village.call('r1', 'NEW');
+    first.village.agent({ home: 'a', key: 'x', state: 'work', since: T, at: T }, false, T);
+    first.village.agent(ended('a', 'x', T + 1, 'failed'), false, T + 1);
+    await first.save();
+    const it = closing(real);
+    const panels = [await opened(it.storage), ...(when === '두 패널에서' ? [await opened(it.storage)] : [])];
+    if (when === '저장에 한 번 실패한 뒤') { panels[0].village.place({ home: 'b', name: 'b', bot: true }); await panels[0].save().catch(() => {}); }
+    it.shut = false;
+    for (const home of ['b', 'c', 'd']) for (const { village, save } of panels) {
+      village.place({ home, name: home, bot: true });
+      await save();
+      for (const data of [village.data, (await openStore(real)).data]) check(homes(data).startsWith('aNEW,b') && data.residents[0].notes[0]?.outcome === 'failed', `${home} 뒤 ${JSON.stringify(data.residents)}`);
+    }
+  });
+
+  test('0.1의 마을이 있다는데 읽히지 않으면 새 마을을 저장하지 않고, 읽히면 그것을 연다', async () => {
+    const real = memory({ village: structuredClone(V1) });
+    const it = closing(real);
+    let mute = true;
+    const { village, save } = await opened({ ...it.storage, get: async (key) => (key === 'village' && mute ? null : it.storage.get(key)) });
+    it.shut = false;
+    village.place({ home: 'b', name: 'b', bot: true });
+    let failed = false;
+    await save().catch(() => { failed = true; });
+    check(failed && !real.values['v2.head'], '읽지 못한 마을 위에 새 마을을 저장합니다');
+    mute = false;
+    await save();
+    check(homes((await openStore(real)).data) === 'aold,b', homes((await openStore(real)).data));
+  });
+
+  test('연 뒤에 읽는 말에 대답이 없어도 저장이 멈춘 채로 있지 않는다', async () => {
+    const real = memory({ village: structuredClone(V1) });
+    const it = closing(real);
+    let hung = 0;
+    const reads = patient({ ...it.storage, get: (key) => (key === 'village' && !it.shut && !hung++ ? new Promise(() => {}) : it.storage.get(key)) }, 300);
+    const { village, save } = await opened(reads);
+    reads.opened();
+    it.shut = false;
+    village.place({ home: 'b', name: 'b', bot: true });
+    const outcome = await Promise.race([save().then(() => 'saved', () => 'failed'), new Promise((done) => setTimeout(done, 4000, 'nothing'))]);
+    check(outcome === 'failed' && hung === 1 && !real.values['v2.head'], `첫 저장이 ${outcome}`);
+    await save();
+    check(homes((await openStore(real)).data) === 'aold,b', homes((await openStore(real)).data));
+  });
+
   const ORCA = (more) => `{
     const on = {}; window.writes = [];
     window.orca = { on(event, handler) { on[event] = handler; if (event === 'workspace.changed') handler({ context: null }); }, host: { call: async () => ({ agents: [] }) },
