@@ -145,6 +145,7 @@ export function village(ui) {
   function makeHome(id) {
     const window = button('home', undefined, () => ui.on.visit(id));
     window.dataset.bot = id;
+    window.addEventListener('keydown', (event) => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }); // held down since the search
     const pane = at(el('span', 'pane'), 1, 1, WIN_W, WIN_H);
     const plate = at(el('span', 'plate'), 0, WIN_H + 3, WIN_W + 2, PLATE_H);
     const knock = at(el('span', 'knock'), WIN_W - 9, -5);
@@ -484,12 +485,13 @@ export function village(ui) {
     tops = new Map([...plan.homes].map(([id, { y }]) => [id, y]));
   }
 
+  // The first window that is still bright, or nothing when nobody is looked for.
+  const found = () => (wanted?.trim() ? [...homes.values()].map(({ window }) => window).filter((window) => !window.classList.contains('is-dim'))
+    .sort((a, b) => a.offsetTop - b.offsetTop || a.offsetLeft - b.offsetLeft)[0] : undefined);
   // Dims the windows, and never moves a house.
   function sift() {
     ui.redraw();
-    const hit = wanted && [...homes.values()].map(({ window }) => window).filter((window) => !window.classList.contains('is-dim'))
-      .sort((a, b) => a.offsetTop - b.offsetTop || a.offsetLeft - b.offsetLeft)[0];
-    hit?.scrollIntoView({ block: 'center' });
+    found()?.scrollIntoView({ block: 'center' });
   }
   function search() {
     const node = el('div', 'tools');
@@ -498,7 +500,15 @@ export function village(ui) {
     input.setAttribute('aria-label', t.find);
     input.addEventListener('input', () => { wanted = input.value; sift(); });
     const end = () => { wanted = null; ui.redraw(); ui.main.querySelector('.find').focus({ preventScroll: true }); };
-    input.addEventListener('keydown', (event) => { if (event.key === 'Escape') end(); });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') end();
+      if (event.key !== 'Enter' || event.isComposing) return; // that one only ends a letter
+      // To the window and no further: opening a chat puts its notes away. The window must not get this press too.
+      event.preventDefault();
+      const window = found();
+      window?.scrollIntoView({ block: 'center' });
+      window?.focus({ preventScroll: true });
+    });
     const stop = button('', '✕', end);
     stop.setAttribute('aria-label', t.stopFind);
     const none = el('p', 'none', t.noneFound);
