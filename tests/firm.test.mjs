@@ -256,6 +256,28 @@ export default (test, openPage) => {
     return page;
   });
 
+  test('"이 글로 바꾸기" 뒤 Enter를 또 눌러도 처음 모습으로 되돌릴 수 있고, 저절로 정한 모습은 되돌린 뒤에도 저절로 정한 것이다', async () => {
+    const page = await openPage('demo/index.html', { width: 219, height: 500, still: true, before: sill({}) });
+    const first = async () => (await page.town()).residents[0];
+    await page.press('[data-tab="setup"]');
+    await page.press('.faces button:nth-child(2)');
+    await page.evaluate(`[...document.querySelectorAll('.page button')].find((b) => b.textContent.includes('모습 바꾸기')).click()`);
+    const card = await page.evaluate(`document.querySelector('textarea').value`);
+    await page.press('[data-tab="setup"]');
+    await page.press('.faces button:nth-child(1)');
+    await page.evaluate(`[...document.querySelectorAll('.page button')].find((b) => b.textContent.includes('모습 바꾸기')).click()`);
+    const before = await first();
+    await page.evaluate(`document.querySelector('textarea').value = ${JSON.stringify(card)}`);
+    for (let twice = 0; twice < 2; twice += 1) await page.evaluate(`{ const wear = document.querySelector('textarea + .foot button:last-child'); wear.focus(); wear.click(); }`);
+    check(JSON.stringify((await first()).look) !== JSON.stringify(before.look), '바뀌지 않았습니다');
+    check(await page.evaluate(`!!document.activeElement.closest('.undo')`), '초점이 되돌리기로 가지 않습니다');
+    await page.key('Enter', 13, '\r');
+    const after = await first();
+    check(JSON.stringify(after.look) === JSON.stringify(before.look), '처음 모습으로 돌아가지 않습니다');
+    check(before.chosen === undefined && after.chosen === undefined, '저절로 정한 모습이 직접 고른 것이 됩니다');
+    return page;
+  });
+
   for (const [width, language] of [[219, 'en'], [350, 'ko']]) test(`쪽지 단추는 누구의 무슨 쪽지인지 읽어 주고, 며칠에 걸친 쪽지는 끝난 날도 적는다 (폭 ${width})`, async () => {
     const day = new Date(); day.setHours(0, 5, 0, 0);
     const midnight = day.getTime();

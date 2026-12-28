@@ -457,7 +457,16 @@ export function createVillage(data = emptyVillage()) {
       if (nick) who(id).nick = nick;
       else delete who(id).nick;
     },
-    dress(id, look) { if (who(id)) Object.assign(who(id), { look: { ...look }, chosen: true }); },
+    // Out: { look, chosen } as they were, which undo it. chosen: false when the look is again the one the village gave.
+    dress(id, look, chosen = true) {
+      const bot = who(id);
+      if (!bot) return null;
+      const before = { look: bot.look, chosen: bot.chosen ?? false };
+      bot.look = { ...look };
+      if (chosen) bot.chosen = true;
+      else delete bot.chosen;
+      return before;
+    },
     away(id, away) { who(id).away = away; tidy(); },
     // By hand: a team, 'new', 'none' for on its own, or null to follow the talk again.
     join(id, team) {
