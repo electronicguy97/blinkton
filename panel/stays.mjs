@@ -45,7 +45,7 @@ function pause(data, hold, day) {
 function keepBack(data, stay, from, day) {
   const { till, days } = stay;
   if (from > day && !(till && from === after(till))) stay.back ??= { from, days, to: data.ahead > from ? data.ahead : from };
-  else if (till > day) stay.back ??= { from: till, days: days - 1, to: till };
+  else if (till > day) stay.back ??= { from: till, days: Math.max(0, days - 1), to: till };
   else if (data.ahead > day) stay.back ??= { from: data.ahead, days };
 }
 function resume(data, hold, day) {
@@ -62,7 +62,7 @@ function resume(data, hold, day) {
 // After it was closed for days both look the same. seen: the last look.
 function settle(data, stay, day, seen) {
   const { back } = stay;
-  if (!back || day < back.from) return;
+  if (!back || day < (back.to ?? back.from)) return;
   if (seen > data.behind && apart(seen, day) <= 1) { delete stay.back; return; }
   const hold = data.holds.find(({ place, id, from }) => from && place === stay.place && id === stay.id);
   const days = Math.max(stay.days + (hold ? counted(hold, seen) : 0), back.days + (hold ? apart(back.from, day) + 1 : back.to ? apart(back.from, back.to) + 1 : 0));

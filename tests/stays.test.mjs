@@ -1,6 +1,8 @@
 // Which bot is the regular of which place, and for how many days: panel/stays.mjs, without a screen.
 import assert from 'node:assert/strict';
 import { check } from './browser.mjs';
+import { mend } from '../panel/migrate.mjs';
+import { emptyVillage } from '../panel/village.mjs';
 import { agree, choose, daysOf, deal, EMPTY, holdOf, news, seen, stageOf, stayOf } from '../panel/stays.mjs';
 
 const D = (n) => new Date(Date.UTC(2027, 0, n)).toISOString().slice(0, 10);
@@ -134,6 +136,19 @@ export default (test) => {
     const data = town(1, { 1: 'pond' }); // it was away, and in only while the clock was behind
     for (const [away, n] of [[false, 1], [false, 10], [true, 10], [true, 20], [false, 15], [true, 14], [true, 20]]) { data.residents[0].away = away; look(data, n); }
     assert.equal(days(data, 'pond', 1, 20), 10);
+  });
+
+  test('시계가 앞섰다 돌아온 날 내보내거나 두지 않기로 해도 날수가 뛰지 않고, 다음 봇은 다음 날 맡는다', () => {
+    for (const how of ['away', 'none']) {
+      const data = town(2);
+      for (const n of [1, 2, 3, 30, 3]) look(data, n, GARDEN);
+      if (how === 'away') data.residents[0].away = true; else pick(data, 'garden', 'none', 3, GARDEN);
+      for (const n of [3, 3, 4]) look(data, n, GARDEN);
+      assert.equal(days(data, 'garden', 1, 4), 3, how);
+      assert.equal(holdOf(data, 'garden').id, how === 'away' ? 'r2' : null);
+      for (let n = 5; n <= 31; n += 1) look(data, n, GARDEN);
+      assert.equal(days(data, 'garden', 1, 31), 3, how);
+    }
   });
 
   test('앞선 시계 때 정한 것은 날마다 열며 그날이 와도 날수가 뛰거나 멈추지 않는다', () => {
@@ -345,6 +360,15 @@ export default (test) => {
     const was = structuredClone(data);
     look(data, 3);
     assert.deepEqual(data, was);
+  });
+
+  test('서로 맞지 않는 저장도 멈추지 않고 열리며, 날수가 0보다 적어지지 않는다', () => {
+    const open = (more) => { const data = mend({ ...emptyVillage(), ...town(2), ...more }); look(data, 2, GARDEN); news(data, D(2)); return data; };
+    open({ holds: [{ place: 'garden', id: null, by: 'none', from: D(1) }] });
+    open({ holds: [{ place: 'garden', id: '', by: 'auto', from: null }] });
+    const data = mend({ ...emptyVillage(), ...town(1, { 1: 'garden' }), holds: [{ place: 'garden', id: 'r1', by: 'hand', from: null }], stays: [{ place: 'garden', id: 'r1', days: 0, till: D(10), told: 0 }] });
+    look(data, 1, GARDEN);
+    check(data.stays.every(({ days, back }) => days >= 0 && !(back?.days < 0)), JSON.stringify(data.stays));
   });
 
   test('아무렇게나 바꾼 마을 사천 개에서 한 자리에 단골은 하나이고, 날수는 지난 날보다 많지 않으며, 다시 보아도 그대로다', () => {
