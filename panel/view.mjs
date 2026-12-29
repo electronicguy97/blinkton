@@ -150,10 +150,10 @@ export function createView(root, on) {
     if (!state) return;
     root.dataset.hour = state.hour;
     drawBar();
-    const fresh = state.troubles.findIndex((word) => !told.includes(word));
+    const more = state.troubles.some((word) => !told.includes(word));
     told = state.troubles;
     troubles.replaceChildren(...told.map((word) => el('p', 'trouble', t[word])));
-    if (fresh >= 0) troubles.scrollTop = troubles.children[fresh].offsetTop - troubles.offsetTop; // a new one is not left out of sight
+    if (more) troubles.scrollTop = 0; // the one that matters most is the first: a save that failed
     const seen = top();
     while (top().about?.(state) === false) open.pop();
     if (top() !== seen) {

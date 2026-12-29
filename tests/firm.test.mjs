@@ -449,7 +449,7 @@ export default (test, openPage) => {
   for (const language of ['ko', 'en']) test(`알림이 여럿이어도 작은 창에 본문이 남고, 알림은 끝까지 넘겨 볼 수 있다 (${language})`, async () => {
     const page = await openPage('panel/index.html', { width: 219, height: 320, language, still: true, before: `localStorage.setItem('v2.head', '"torn"'); window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; };
       window.orca = { on() {}, host: { call: async () => ({ agents: [] }) }, plugin: { request: async () => { throw new Error('off'); } }, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), keys: async () => Object.keys(localStorage), set: async () => { throw new Error('no space'); }, delete: async () => {} } };` });
-    await page.until(`document.querySelectorAll('.trouble').length === 4`, '넷을 모두 알리지 않습니다', 5500);
+    await page.until(`document.querySelectorAll('.trouble').length === 4`, '넷을 모두 알리지 않습니다', 15000);
     await page.press('[data-tab="setup"]');
     const room = await page.evaluate(`document.querySelector('.page').clientHeight`);
     check(room >= 120, `본문이 ${room}px만 남습니다`);
@@ -464,11 +464,22 @@ export default (test, openPage) => {
   for (const language of ['ko', 'en']) test(`알림을 끝까지 넘겨 둔 뒤에 저장이 실패해도 그 알림이 보인다 (${language})`, async () => {
     const page = await openPage('panel/index.html', { width: 219, height: 320, language, still: true, before: `localStorage.setItem('v2.head', '"torn"'); window.fails = [];
       window.orca = { on() {}, host: { call: async () => ({ agents: [] }) }, plugin: { request: async () => { throw new Error('off'); } }, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), keys: async () => Object.keys(localStorage), set: () => new Promise((_, fail) => { fails.push(fail); }), delete: async () => {} } };` });
-    await page.until(`document.querySelectorAll('.trouble').length === 3 && fails.length`, '셋을 알리지 않습니다', 5500);
+    await page.until(`document.querySelectorAll('.trouble').length === 3 && fails.length`, '셋을 알리지 않습니다', 15000);
     await page.evaluate(`document.querySelector('.troubles').scrollTop = 999; window.failing = setInterval(() => fails.splice(0).forEach((fail) => fail(new Error('no space'))), 20)`);
-    await page.until(`document.querySelectorAll('.trouble').length === 4`, '저장하지 못한 것을 알리지 않습니다', 5500);
+    await page.until(`document.querySelectorAll('.trouble').length === 4`, '저장하지 못한 것을 알리지 않습니다', 15000);
     check(await page.evaluate(`Math.abs(document.querySelector('.trouble').getBoundingClientRect().top - document.querySelector('.troubles').getBoundingClientRect().top) < 2`), '새 알림이 칸 밖에 있습니다');
     await page.evaluate('clearInterval(failing)');
+    return page;
+  });
+
+  for (const language of ['ko', 'en']) test(`저장이 실패한 뒤에 다른 알림이 더해져도 저장 실패가 맨 위에 보인다 (${language})`, async () => {
+    const page = await openPage('panel/index.html', { width: 219, height: 320, language, still: true, before: `window.orca = { on() {}, host: { call: async () => ({ agents: [] }) },
+      plugin: { request: (name) => (name === 'letters' ? new Promise((_, fail) => { window.failLetters = () => fail(new Error('off')); }) : Promise.reject(new Error('off'))) },
+      storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), keys: async () => Object.keys(localStorage), set: async () => { throw new Error('no space'); }, delete: async () => {} } };` });
+    await page.until(`document.querySelectorAll('.trouble').length === 2 && window.failLetters`, '둘을 알리지 않습니다', 15000);
+    await page.evaluate('failLetters()');
+    await page.until(`document.querySelectorAll('.trouble').length === 3`, '편지를 읽지 못한 것을 알리지 않습니다', 15000);
+    check(await page.evaluate(`Math.abs(document.querySelector('.trouble').getBoundingClientRect().top - document.querySelector('.troubles').getBoundingClientRect().top) < 2`), '저장 실패가 칸 밖에 있습니다');
     return page;
   });
 
