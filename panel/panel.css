@@ -16,7 +16,7 @@ html { scrollbar-width: none; }
 /* However many there are, they leave the page its room, and scroll in their own. */
 .troubles { max-height: 30vh; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--ink-soft) #942a37; }
 .trouble { padding: 4px 10px; background: #942a37; text-align: center; font-size: 15px; }
-@container (max-width: 160px) { .troubles { max-height: max(30vh, 72px); } } /* zoomed in: the whole first sentence of a save that failed */
+@container (max-width: 160px) { .troubles { max-height: max(30vh, min(72px, 100vh - 88px)); } } /* zoomed in: the whole first sentence of a save that failed, and room for the page */
 .toast { pointer-events: none; position: absolute; inset: auto 0 0; z-index: 7; margin: 8px; padding: 10px; border: 2px solid var(--lamp); background: var(--edge); text-align: center; font-size: 15px; }
 body > main > .hello { padding: 14px 16px; }
 .value:has(i) { display: flex; align-items: center; justify-content: center; } .value i { flex: none; }

@@ -472,6 +472,9 @@ export default (test, openPage) => {
       return { over: range.getBoundingClientRect().bottom - document.querySelector('.troubles').getBoundingClientRect().bottom, room: document.querySelector('.page').clientHeight }; })()`);
     check(first.over <= 0, `첫 문장이 ${first.over}px 잘립니다`);
     check(first.room > 0, '본문이 사라집니다');
+    await page.size(160, 136);
+    const room = await page.evaluate(`document.querySelector('.page').clientHeight`);
+    check(room >= 20, `160×136에서 본문이 ${room}px만 남습니다`);
     return page;
   });
 
