@@ -93,7 +93,7 @@ All of it is in [`worker/`](worker).
 - The village gives out places only after Orca has handed over its whole list of workspaces.
 - If Orca reports a failure late, a minute or more after it happened, in a chat Blinkton sees for the first time, it gets no note.
 - For an agent that is not a bot, a note opens its project folder. If several chats run there, you may see another one, but the note you pressed still counts as read.
-- If your village cannot be saved, the panel says so and tries again every minute while it is open. What changed since the last save may be lost when you close it.
+- If saving your village fails with an error, the panel says so and tries again every minute while it is open. What changed since the last save may be lost when you close it.
 - If the saved village is damaged, Blinkton opens the newest save it can still read, or begins a new village, and says so. What could not be read stays in storage as long as there is room, but Blinkton cannot repair it.
 - When Blinkton is open in several workspaces and you close one just after a change, that change may be lost if another one saves at the same moment.
 

@@ -272,7 +272,7 @@ export const WORDS = {
     moveIn: 'Move in',
     moveOut: 'Move out',
 
-    notKept: 'Couldn’t save your village. Leave this panel open and it tries again. If you close it, your latest changes may be lost.',
+    notKept: 'Couldn’t save. If you close this, changes may be lost. Keep it open to try again.',
     mended: 'Part of your village couldn’t be read. Something may be missing.',
     startedAnew: 'Your village couldn’t be read, so a new one began. The old data is kept.',
     unlisted: 'Couldn’t get the list of your bots. Trying again soon.',
@@ -546,7 +546,7 @@ export const WORDS = {
     moveIn: '들이기',
     moveOut: '내보내기',
 
-    notKept: '마을을 저장하지 못했습니다. 패널을 열어 두면 다시 저장합니다. 닫으면 바꾼 것이 사라질 수 있습니다.',
+    notKept: '저장하지 못했습니다. 닫으면 바꾼 것이 사라질 수 있습니다. 열어 두면 다시 저장합니다.',
     mended: '마을의 일부를 읽지 못했습니다. 빠진 것이 있을 수 있습니다.',
     startedAnew: '마을을 읽지 못해 새로 시작했습니다. 옛 자료는 남겨 두었습니다.',
     unlisted: '봇 목록을 읽지 못했습니다. 곧 다시 읽습니다.',

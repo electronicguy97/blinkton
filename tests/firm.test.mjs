@@ -461,6 +461,20 @@ export default (test, openPage) => {
     return page;
   });
 
+  for (const language of ['ko', 'en']) test(`저장 실패 알림은 작은 창에서 넘기지 않아도 다 보이고, 200% 배율에서도 첫 문장이 다 보인다 (${language})`, async () => {
+    const page = await openPage('panel/index.html', { width: 219, height: 320, language, still: true, before: `window.orca = { on() {}, host: { call: async () => ({ agents: [] }) }, plugin: { request: async (name) => (name === 'places' ? { places: [], whole: true } : []) },
+      storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), keys: async () => Object.keys(localStorage), set: async () => { throw new Error('no space'); }, delete: async () => {} } };` });
+    await page.until(`document.querySelectorAll('.trouble').length === 1`, '알리지 않습니다', 15000);
+    const box = await page.evaluate(`(({ scrollHeight, clientHeight }) => ({ scrollHeight, clientHeight }))(document.querySelector('.troubles'))`);
+    check(box.scrollHeight <= box.clientHeight, `알림 ${box.scrollHeight}px 가운데 ${box.clientHeight}px만 보입니다`);
+    await page.size(110, 160); // the same window at 200%
+    const first = await page.evaluate(`(() => { const word = document.querySelector('.trouble').firstChild, range = document.createRange(); range.setStart(word, 0); range.setEnd(word, word.data.indexOf('.') + 1);
+      return { over: range.getBoundingClientRect().bottom - document.querySelector('.troubles').getBoundingClientRect().bottom, room: document.querySelector('.page').clientHeight }; })()`);
+    check(first.over <= 0, `첫 문장이 ${first.over}px 잘립니다`);
+    check(first.room > 0, '본문이 사라집니다');
+    return page;
+  });
+
   for (const language of ['ko', 'en']) test(`알림을 끝까지 넘겨 둔 뒤에 저장이 실패해도 그 알림이 보인다 (${language})`, async () => {
     const page = await openPage('panel/index.html', { width: 219, height: 320, language, still: true, before: `localStorage.setItem('v2.head', '"torn"'); window.fails = [];
       window.orca = { on() {}, host: { call: async () => ({ agents: [] }) }, plugin: { request: async () => { throw new Error('off'); } }, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), keys: async () => Object.keys(localStorage), set: () => new Promise((_, fail) => { fails.push(fail); }), delete: async () => {} } };` });
