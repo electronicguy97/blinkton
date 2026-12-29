@@ -206,6 +206,47 @@ export default (test, openPage) => {
     }
   });
 
+  test('몇 해가 지나 날수가 길어져도 좁은 창에서 잘리거나 갈라지지 않는다', async () => {
+    for (const width of [110, 160, 219]) for (const language of ['ko', 'en']) for (const n of [1, 90, 999, 2222, 22222]) {
+      const page = await openPage('panel/index.html', { width, height: 320, language, still: true, before: linked(town(0, { quiet: on(n) })) });
+      await ready(page);
+      const whole = async (where) => {
+        const { over, lines, wide } = await page.evaluate(`(() => { const box = document.querySelector('${where}'); const small = box.querySelector('.aged small'); const range = document.createRange(); range.selectNodeContents(small); const right = box.getBoundingClientRect().left + box.clientWidth;
+          return { over: range.getBoundingClientRect().right - right, lines: new Set([...range.getClientRects()].map(({ top }) => Math.round(top))).size, wide: ${where === '.card' ? 'box.scrollWidth - box.clientWidth' : '0'} }; })()`);
+        check(over <= 0 && lines === 1 && wide <= 0, `${width}px ${language} ${n}일째 ${where}: ${over}px 넘치고 ${lines}줄이고 ${wide}px 밀립니다`);
+      };
+      await page.press('[data-spot="board"]');
+      await page.until(`document.querySelector('.trees')`, '게시판에 나무가 없습니다');
+      await whole('.page');
+      await page.press('.back');
+      await page.until(`document.querySelector('[data-spot="tree"]')`, '마을로 돌아가지 않습니다');
+      if (!await page.evaluate(`${TREE}.hidden`)) {
+        await page.evaluate(`${TREE}.click()`);
+        await page.until(`document.querySelector('.card .trees')`, '카드가 나오지 않습니다');
+        await whole('.card');
+      }
+      await page.close();
+    }
+    // At 110px the card opens from the line on the board, and stays while the years go by.
+    for (const language of ['ko', 'en']) {
+      const page = await openPage('panel/index.html', { width: 110, height: 320, language, still: true, before: `{ const R = Date; window.ahead = 0; window.Date = class extends R { constructor(...a) { super(...(a.length ? a : [R.now() + ahead])); } static now() { return R.now() + ahead; } }; } ${linked(town(0, { quiet: on(90) }))}` });
+      await ready(page);
+      await page.press('[data-spot="board"]');
+      await page.until(`document.querySelector('.told')`, '소식이 없습니다');
+      await page.evaluate(`document.querySelector('.told').click()`);
+      await page.until(`document.querySelector('.card .trees')`, '카드가 나오지 않습니다');
+      for (const n of [2222, 22222]) {
+        await page.evaluate(`ahead = ${n - 90} * 86400000; minutes.forEach((job) => job())`);
+        await page.until(`document.querySelector('.card .aged').textContent.includes('${n}')`, '날수가 바뀌지 않습니다');
+        const [wide, tall] = await page.evaluate(`(() => { const card = document.querySelector('.card'); return [card.scrollWidth - card.clientWidth, document.querySelector('.card .aged small').offsetHeight]; })()`);
+        check(wide <= 0 && tall < (n > 9999 ? 50 : 30), `110px ${language} ${n}일째 카드가 ${wide}px 밀리고 날수가 ${tall}px 높이입니다`);
+        check(await page.evaluate(`(() => { const word = document.querySelector('.card .aged small').firstChild; const from = word.data.indexOf('${n}'); const range = document.createRange(); range.setStart(word, from); range.setEnd(word, from + ${String(n).length}); return range.getClientRects().length; })()`) === 1, `${n}이 갈라집니다`); // after 27 years Day may stand above its number
+        await page.shot(`tree-years-${language}-${n}`);
+      }
+      await page.close();
+    }
+  });
+
   for (const width of [110, 160, 180, 219, 280, 350, 500]) test(`폭 ${width}px에서 나무가 게시판, 화단, 우체통, 손님을 누르는 곳을 가리지 않는다`, async () => {
     for (const n of [1, 90, 365]) {
       const page = await openPage('panel/index.html', { width, height: 600, still: true, before: linked(town(6, { quiet: on(n), guests: met('deer', 'snail') })) });

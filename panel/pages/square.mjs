@@ -75,6 +75,11 @@ export const postsShown = ({ guests, flowers, lots, posts }) => posts.slice(0, M
 
 export const asksShown = (fresh) => fresh.guests.length + fresh.flowers.length + fresh.lots.length + fresh.posts.length < MOST;
 
+function treeName({ tree }, like) {
+  const head = el('h2', `aged${like}`, t.tree);
+  head.append(el('small', '', t.treeDay(tree.days)));
+  return head;
+}
 // The tree as it was on the first day and as it is now, and what comes next.
 function treeRows({ tree: { days, stage, left }, hour }) {
   return [
@@ -98,7 +103,7 @@ export function treeCard(ui) {
   return {
     className: 'card',
     blocks: (state) => [
-      ['name', state.tree.days, () => { const head = el('h2', '', t.tree); head.append(el('small', '', t.treeDay(state.tree.days))); return head; }],
+      ['name', state.tree.days, () => treeName(state, '')],
       ...treeRows(state),
       ['close', null, () => button('wide', t.close, ui.closeCard)],
     ],
@@ -188,7 +193,7 @@ export function board(ui, fresh) {
           const { colour, left, wanted, inHand } = soon.flower;
           return told(thingPicture(colour), t.flowers[colour], [left && t.growing(left - 1), wanted && t.wanted].filter(Boolean).join(' · '), () => { if (inHand) ui.open(whereTo, colour); else { ui.go('village'); ui.openCard(bed); } });
         }]] : []),
-        ['tree', state.tree.days, () => title(t.tree, t.treeDay(state.tree.days))],
+        ['tree', state.tree.days, () => treeName(state, ' title')],
         ...treeRows(state),
         ['works', null, () => title(t.works)],
         ['next', [lot, cleared, grown, hour, hasNotes(state), state.choices], () => works(lot, state)],
