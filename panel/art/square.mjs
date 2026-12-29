@@ -4,17 +4,19 @@ import { HOURS } from './town.mjs';
 import { pave } from './road.mjs';
 import { plant } from './flowers.mjs';
 import { drawRows } from './sprite.mjs';
+import { drawTree, TREE } from './tree.mjs';
 export const SQUARE_H = 66; const PATH = 7; const G = (z, e) => ({ z, e });
 // Where to press, in cells: [x, y, w, h]. The box stands at the right edge.
-export const spots = (width) => ({ board: [5, 16, 33, 43], bed: [42, 34, 37, 25], box: [width - 27, 24, 27, 35] });
+export const spots = (width) => ({ board: [5, 16, 33, 43], bed: [42, 34, 37, 25], box: [width - 27, 24, 27, 35], tree: [TREE[0], TREE[1], Math.min(TREE[2], width - 27 - TREE[0]), TREE[3]] });
 const tree = (c, x, y, s) => { c.rect(x - 1, y - 14 * s, 2, 14 * s, 'wood', -0.3, G(1)); for (const [a, b, r] of [[-4, -15, 5], [4, -15, 5], [0, -20, 6]]) c.blob(x + a * s, y + b * s, r * s, r * 0.85 * s, 'green', -0.3, G(2)); };
 // bed: three of null, 'seed', 'sprout', 'bud' or a colour in bloom. mail: letters are on their way.
-export function drawSquare(width, hour, { bed = [null, null, null], mail = false } = {}) {
+export function drawSquare(width, hour, { bed = [null, null, null], mail = false, tree: grown = 0, home = true } = {}) {
   const { ambient, tint } = HOURS[hour]; const c = new Canvas(width, SQUARE_H, ambient + 0.06, true); const g = SQUARE_H - PATH; const lit = hour !== 'day';
   for (let x = 0; x < width; x += 1) { const top = Math.round(27 + 5 * Math.sin(x / 17 + 1) + 3 * Math.sin(x / 7)); for (let y = top; y < 46; y += 1) c.put(x, y, 'teal', -1.2 + (y === top ? 1 : 0) + ((x * 5 + y * 3) % 11 === 0 ? 0.5 : 0), G(0)); }
-  for (let x = 44; x < width - 8; x += 46) tree(c, x, 44, 0.7); tree(c, 6, 44, 1); tree(c, width - 8, 44, 1.1); tree(c, width - 22, 44, 0.7);
+  for (let x = 90; x < width - 8; x += 46) tree(c, x, 44, 0.7); tree(c, 6, 44, 1); tree(c, width - 8, 44, 1.1); tree(c, width - 22, 44, 0.7);
   for (let y = 43; y < g; y += 1) for (let x = 0; x < width; x += 1) c.put(x, y, 'green', -0.7 + ((x * 7 + y * 13) % 23 === 0 ? 0.9 : 0), G(0));
   for (let y = 48; y < g; y += 1) for (let x = 0; x < width; x += 1) if (((x - width / 2) / (width * 0.47)) ** 2 + ((y - g) / 9) ** 2 < 1) c.put(x, y, 'metal', (x + (y >> 2) * 5) % 10 === 0 || y % 4 === 0 ? -0.5 : 0.35, G(1));
+  drawTree(c, grown, lit, home);
   // the board under a little roof, with the paper, a picture of the village and a note
   const b = 8; c.shade((x, y) => y > g - 3 && y < g && x > b - 1 && x < b + 28, 0.6);
   for (const x of [b + 2, b + 23]) c.rect(x, 26, 2, g - 26, 'wood', 0.2, { z: 5, edge: 0.6 });

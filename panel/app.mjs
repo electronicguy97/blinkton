@@ -1,7 +1,7 @@
 // Puts the parts together: a source reports to the village, the store keeps it, and the view draws it.
 import { PLACE_W, STEP } from './art/road.mjs';
 import { createOutings, sideBySide } from './outings.mjs';
-import { lotsOf, shownOf } from './rules.mjs';
+import { dayOf, lotsOf, shownOf, treeOf } from './rules.mjs';
 import { pairOf } from './teams.mjs';
 import { logged } from './log.mjs';
 import { createVillage } from './village.mjs';
@@ -176,7 +176,7 @@ export async function startApp(root, source, bridge) {
     const ties = village.ties();
     const out = outings(asked ? people : [], places, hour, { ties, first: just?.bots, own: new Map(posts.filter(({ by, up }) => up && by === 'auto').map(({ id, place }) => [id, place])) });
     return {
-      hour, sky, first, lots, out, posts, formerly: village.formerly(), asked, found, just, back, news: village.news(), soon: village.soon(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
+      hour, sky, first, lots, out, posts, tree: treeOf(village.data.quiet, dayOf(Date.now())), formerly: village.formerly(), asked, found, just, back, news: village.news(), soon: village.soon(), taken: village.taken(), greet: village.greeting(), cleared: village.data.cleared, grown: shownOf(village.data),
       troubles: [(unkept || settings.failed()) && 'notKept', unlisted && 'unlisted', lost && 'lost', Date.now() - village.data.mended?.at < 24 * 60 * 60000 && (village.data.mended.how === 'all' ? 'startedAnew' : 'mended')].filter(Boolean),
       people, teams: village.teams(), talks, told, ties, beside: sideBySide(out, places, ties).map(([a, b]) => pairOf(a, b)), pairs: village.pairs(), moves: village.moves(), paper: village.paper(),
       choices: village.choices(), order: village.order(), plots: village.plots(), things: village.things(), inHand: village.inHand(), guests: village.guests(),

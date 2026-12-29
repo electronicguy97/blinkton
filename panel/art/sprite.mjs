@@ -9,8 +9,8 @@ export const INKS = {
   t: ['teal', 0.6], T: ['teal', -0.8], v: ['purple', 0.6], V: ['purple', -0.8], c: ['brick', 0.9], C: ['brick', -0.4], u: ['blue', 0.6], L: ['blue', -0.1], n: ['dkwood', -0.4], U: ['blue', -0.7], e: ['paper', 0.8], E: ['paper', -0.6],
 };
 export const outdoors = (w, h, hour) => { const c = new Canvas(w, h, LIGHT[hour], true); c.light(w * 0.2, -h * 0.4, 30, 46, hour === 'day' ? 0.24 : 0.16); return c; };
-export function stamp(c, rows, x = 0, y = 0, z = 6) {
-  rows.forEach((row, j) => [...row].forEach((q, i) => { if (INKS[q]) c.put(x + i, y + j, INKS[q][0], INKS[q][1], { z }); }));
+export function stamp(c, rows, x = 0, y = 0, z = 6, b = 0) {
+  rows.forEach((row, j) => [...row].forEach((q, i) => { if (INKS[q]) c.put(x + i, y + j, INKS[q][0], INKS[q][1] + b, { z }); }));
 }
 export const done = (c, hour) => c.render(HOURS[hour].tint);
 export function drawRows(rows, hour) { const w = Math.max(...rows.map((r) => r.length)); const c = outdoors(w, rows.length, hour); stamp(c, rows); return done(c, hour); }

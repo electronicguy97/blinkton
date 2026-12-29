@@ -196,3 +196,13 @@ export function together({ people, ties }, id) {
   const team = new Map(people.map((bot) => [bot.id, bot.team]));
   return ties.filter(({ a, b }) => team.get(a) === id && team.get(b) === id).reduce((sum, { count }) => sum + count, 0);
 }
+
+// The tree on the square, by the days since the village was first opened in 0.3 or later, the closed ones too. quiet: that day.
+// While the clock is before it, it is the first day again. Nothing is saved, so the tree is back once the clock is right.
+export const TREE_AT = [1, 14, 45, 90, 180, 365];
+export function treeOf(quiet, day) {
+  const count = Math.round((Date.parse(day) - Date.parse(quiet)) / 86400000) + 1; // both at midnight UTC, so no hour of a clock change counts
+  const days = count > 1 ? count : 1; // also without a day to begin with
+  const stage = TREE_AT.filter((from) => days >= from).length - 1;
+  return { days, stage, since: days - TREE_AT[stage], left: stage + 1 < TREE_AT.length ? TREE_AT[stage + 1] - days : null };
+}

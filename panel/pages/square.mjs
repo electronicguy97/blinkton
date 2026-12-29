@@ -5,6 +5,7 @@ import { drawOutline, GUESTS, KEEPSAKES, sizeOf } from '../art/guests.mjs';
 import { BANNER, drawPost, drawTool, PASTIMES, POST_H, POST_W } from '../art/post.mjs';
 import { drawCovered, drawPlace, PLACE_H, PLACE_W } from '../art/road.mjs';
 import { drawRows } from '../art/sprite.mjs';
+import { drawView, LITTLE, VIEW_H, VIEW_W } from '../art/tree.mjs';
 import { drawLot, LOT_H, LOT_W } from '../art/town.mjs';
 import { DOG_H, DOG_W, drawDog } from '../art/villager.mjs';
 import { at, brief, button, dateOf, el, face, icon, paint, title, told, top } from '../parts.mjs';
@@ -74,6 +75,37 @@ export const postsShown = ({ guests, flowers, lots, posts }) => posts.slice(0, M
 
 export const asksShown = (fresh) => fresh.guests.length + fresh.flowers.length + fresh.lots.length + fresh.posts.length < MOST;
 
+// The tree as it was on the first day and as it is now, and what comes next.
+function treeRows({ tree: { days, stage, left }, hour }) {
+  return [
+    ['trees', [stage, hour], () => {
+      const node = el('div', 'trees');
+      node.append(...[[0, t.treeFirst], [stage, t.treeNow]].slice(stage ? 0 : 1).map(([one, says]) => { const figure = el('figure'); figure.append(paint(drawView(one, hour), VIEW_W, VIEW_H), el('figcaption', '', says)); return figure; }));
+      node.setAttribute('role', 'img');
+      node.setAttribute('aria-label', `${stage ? `${t.treeFirst}: ${t.treeLooks[0]}. ` : ''}${t.treeNow}: ${t.treeLooks[stage]}.`);
+      return node;
+    }],
+    ['treeSays', [days], () => {
+      const node = el('p', 'pad', left === null ? t.treeDone : t.treeNext(left, t.treeWill[stage + 1]));
+      if (left !== null) node.append(el('small', '', t.treeHow));
+      return node;
+    }],
+  ];
+}
+// Nothing remembers whether it was seen, so it is told for a week.
+const grew = ({ tree: { stage, since } }) => stage > 0 && since < 7;
+export function treeCard(ui) {
+  return {
+    className: 'card',
+    blocks: (state) => [
+      ['name', state.tree.days, () => { const head = el('h2', '', t.tree); head.append(el('small', '', t.treeDay(state.tree.days))); return head; }],
+      ...treeRows(state),
+      ['close', null, () => button('wide', t.close, ui.closeCard)],
+    ],
+    after() { ui.root.querySelector('.card').setAttribute('aria-label', t.tree); },
+  };
+}
+
 // fresh: what was new when it was opened, see news in village.mjs.
 export function board(ui, fresh) {
   // To the guest in the village, which was seen then. One that has left is only in the album.
@@ -134,9 +166,10 @@ export function board(ui, fresh) {
       const lot = lots.find(({ next }) => next);
       return [
         ['top', null, () => top(t.board, ui.back)],
-        ['new', null, () => title(t.boardNew, lines.length || undefined)],
+        ['new', state.tree.since, () => title(t.boardNew, lines.length + grew(state) || undefined)],
         ...lines.map(([key, make]) => [`new ${key}`, null, make]),
-        ...(lines.length ? [] : [['none', null, () => el('p', 'soft pad', t.boardNone)]]),
+        ...(grew(state) ? [['new tree', state.tree.since, () => told(paint(drawRows(LITTLE, 'day'), ...sizeOf(LITTLE)), t.tree, t.treeCame(state.tree.since, t.treeDid[state.tree.stage]), () => { ui.go('village'); ui.openCard(treeCard); })]] : []),
+        ...(lines.length || grew(state) ? [] : [['none', null, () => el('p', 'soft pad', t.boardNone)]]),
         ['gone', null, () => el('p', 'soft pad', t.boardGone)],
         ...(soon.gift || soon.post || soon.flower ? [['soon', null, () => title(t.soonHead)]] : []),
         ...(soon.gift ? [['gift', soon.gift, () => {
@@ -155,6 +188,8 @@ export function board(ui, fresh) {
           const { colour, left, wanted, inHand } = soon.flower;
           return told(thingPicture(colour), t.flowers[colour], [left && t.growing(left - 1), wanted && t.wanted].filter(Boolean).join(' · '), () => { if (inHand) ui.open(whereTo, colour); else { ui.go('village'); ui.openCard(bed); } });
         }]] : []),
+        ['tree', state.tree.days, () => title(t.tree, t.treeDay(state.tree.days))],
+        ...treeRows(state),
         ['works', null, () => title(t.works)],
         ['next', [lot, cleared, grown, hour, hasNotes(state), state.choices], () => works(lot, state)],
         ['news', paper, () => newsRow(paper)],

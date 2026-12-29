@@ -84,6 +84,8 @@ small { display: block; color: var(--ink-soft); font-size: 14px; }
 .often, .whys { display: grid; gap: 4px; } .often li, .whys li { display: grid; grid-template-columns: 26px 26px minmax(0, 1fr) auto; align-items: center; gap: 0 5px; padding: 4px 6px; background: var(--shade-dark); font-size: 15px; } .often span, .whys span { line-height: 1.25; } .whys b { grid-column: 3; } .often b, .whys b { font-weight: normal; color: var(--lamp); } .whys canvas { grid-row: span 2; }
 
 /* The board */
+.trees { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; padding: 6px 0; background: var(--shade-dark); } .trees figure { margin: 0; } .trees figcaption { padding-top: 3px; text-align: center; font-size: 15px; }
+.card h2 small { display: inline; margin-left: 8px; font: 15px Pixel; }
 .next { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 10px; align-items: center; padding: 8px; background: var(--shade-dark); } .next button { grid-column: 1 / -1; } .next h2 { font-size: 16px; } .next p { font-size: 15px; } .next > p { grid-column: 1 / -1; }
 .meter { height: 10px; margin-top: 6px; border: 2px solid var(--edge); background: var(--shade-dark); } .meter i { display: block; height: 100%; background: var(--lamp); }
 

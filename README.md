@@ -6,7 +6,7 @@ Every bot in your [Orca](https://www.onorca.dev) gets a window in the side panel
 
 | Village | Notes | Mail | Guest album | One bot |
 |---|---|---|---|---|
-| ![Bots at work, and others resting outside](images/village.en.png) | ![Who waits, and what is done](images/notes.en.png) | ![Requests on their way](images/mail.en.png) | ![Animals that dropped by](images/album.en.png) | ![The last 14 days of a bot](images/bot.en.png) |
+| ![Bots at work, others resting outside, and the village tree after 100 days](images/village.en.png) | ![Who waits, and what is done](images/notes.en.png) | ![Requests on their way](images/mail.en.png) | ![Animals that dropped by](images/album.en.png) | ![The last 14 days of a bot](images/bot.en.png) |
 
 ## Install
 
@@ -26,7 +26,7 @@ Orca stops the first time and lists the access Blinkton asks for. Read it, then 
 
 There is nothing to set up. Your bots move in on their own.
 
-Coming from 0.2? Everything stays, and the regulars you chose are at day 1 of their posts. Coming from 0.1? Bots, looks, teams, notes and everything that was built come along. The alley and the town are one village now.
+Coming from 0.2? Everything stays, and the regulars you chose are at day 1 of their posts. Coming from 0.1? Bots, looks, teams, notes and everything that was built come along. The alley and the town are one village now. The village tree counts from the day you first opened 0.3. Coming from 0.1 or 0.2 it begins at day 1, because the days before were not recorded.
 
 ## The four tabs
 
@@ -42,6 +42,7 @@ Coming from 0.2? Everything stays, and the regulars you chose are at day 1 of th
 - **Plant flowers.** A flower blooms when the date has changed twice, and never wilts. Pick it and put it on a sill or at a place.
 - **Meet twelve animals.** Who comes depends on flowers, places, the sky and whether everybody is resting, never on how much was done. None leaves before you have seen it, and each leaves something behind for you to put out.
 - **Watch the places get their regulars.** Once a day the village gives a place to a bot, in the order they moved in, and puts up a post for it: a pennant on the first day, then its job sign, a thing from its room, its name and a lantern, the last on day 28. Only days count, also those when Blinkton is closed, never work. Press a place to choose its regular yourself, or to keep it without one. What a regular brought comes back when you choose it again.
+- **Let the village tree grow.** It stands behind the flower bed and needs nothing but time: a sapling on day 1, a young tree on day 14, blossoms on day 45, a swing on day 90, a birdhouse on day 180 and lanterns on day 365. It also grows on days you don't open Blinkton, and what it has once, it keeps. Press it, or look at the notice board, to see the first day beside now.
 - **Let them sit together.** Bots that finished work together sit side by side when there is room.
 
 There are no points, no streaks and no ranking, nothing is lost on days you don't come, and all of it works without a single bot.
@@ -60,7 +61,7 @@ A look stays as it is when `SOUL.md` changes. **Remake from SOUL**, on the bot's
 
 ## What it saves
 
-One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot, with a short mark for each work so it is counted once), who asked whom how often and when they last did, daily counts for the last 14 days, which bot was the regular of which place and for how many days, the day a bot moved in, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. It also keeps the days and times it counts with: when you last opened the village, when a regular was chosen, began and ended, when a place last got a regular by itself, the day from which quiet bots are looked for, when a place was last finished, the last day before your computer's clock went back and the day it went back to, when a note was found that came while nobody looked, when an agent's state began, when the last message it counted was sent, when guests came, and when a damaged village was last repaired. The notes you put away last stay there too, with the time. The village as it was before the last changes is kept beside it, as well as what could once not be read, as long as there is room, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
+One file on your computer, in Orca's own storage for plugins: names, Orca's ids of workspaces, agents and chat panes (an id may contain the path of a folder), looks, nicknames, teams, notes (when something ended, how, and for which bot, with a short mark for each work so it is counted once), who asked whom how often and when they last did, daily counts for the last 14 days, which bot was the regular of which place and for how many days, the day a bot moved in, Orca's ids of the last questions, chats and runs (to match an answer with its question), flowers, guests and what stands where, and your choice of language and sky. It also keeps the days and times it counts with: when you last opened the village, when a regular was chosen, began and ended, when a place last got a regular by itself, the day you first opened 0.3 or later (quiet bots are looked for from then on, and the village tree counts from it), when a place was last finished, the last day before your computer's clock went back and the day it went back to, when a note was found that came while nobody looked, when an agent's state began, when the last message it counted was sent, when guests came, and when a damaged village was last repaired. The notes you put away last stay there too, with the time. The village as it was before the last changes is kept beside it, as well as what could once not be read, as long as there is room, and the village of 0.1 stays as it was. Titles and texts of messages, and the text of `SOUL.md`, are never saved, logged or shown.
 
 Nothing leaves your computer. There is no network request, no account, no tracking and no model call.
 
@@ -88,7 +89,8 @@ All of it is in [`worker/`](worker).
 - A note opens the exact chat. If Orca can no longer tell which chat it was, the bot's workspace opens instead.
 - Orca can keep Blinkton open in several workspaces. All of them show one village: what you do in one appears in the others when you come back to them, or within a minute.
 - Going back from 0.2 to 0.1 opens the village as it was just before it moved to 0.2. What you did in 0.2 does not show in 0.1, and what you do in 0.1 after going back does not show in 0.2.
-- 0.2 opens a village of 0.3 and keeps what it doesn't know. It shows no posts. If you choose another regular there, its days begin when you are back in 0.3.
+- 0.2 opens a village of 0.3 or 0.4 and keeps what it doesn't know. It shows no posts and no village tree. If you choose another regular there, its days begin when you are back.
+- The village tree goes by the clock of your computer. If that was ahead when you first opened 0.3 or later, the tree stays a sapling until that day has come.
 - The last 14 days hold only what Blinkton knew. What a bot did while it was closed may be missing, so a bot listed without a record may have worked.
 - The village gives out places only after Orca has handed over its whole list of workspaces.
 - If Orca reports a failure late, a minute or more after it happened, in a chat Blinkton sees for the first time, it gets no note.

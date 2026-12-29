@@ -7,7 +7,9 @@ import { drawCovered, drawHouses, drawPavement, drawPlace, drawSteps, drawStones
 import { BIRD_H, BIRD_W, drawBird, drawSquare, PERCH, spots, SQUARE_H } from '../art/square.mjs';
 import { POT_H, POT_W } from '../art/flowers.mjs';
 import { drawTool, POST_H, POST_W, standOf, TOOL_AT, TOOLS } from '../art/post.mjs';
-import { GUESTS, KEEPSAKES, sizeOf } from '../art/guests.mjs';
+import { GUESTS, KEEPSAKES, RIDERS, sizeOf } from '../art/guests.mjs';
+import { drawRows } from '../art/sprite.mjs';
+import { SWING } from '../art/tree.mjs';
 import { drawRopes, PATH, PLATE_H, ropeColour } from '../art/street.mjs';
 import { drawGround, HOURS, LOT_W } from '../art/town.mjs';
 import { BOT_H, BOT_W, DOG_H, DOG_W, drawAway, drawBot, drawDog } from '../art/villager.mjs';
@@ -20,7 +22,7 @@ import { language, t } from '../words.mjs';
 import { minutes } from './notes.mjs';
 import { guest, guestPicture } from './album.mjs';
 import { bed, chooser, placeName as nameOf, thingCard, thingName, thingPicture } from './garden.mjs';
-import { board, greeting, keeperCard, keptBy, placeCard, asksShown, postsShown, signpost, taken } from './square.mjs';
+import { board, greeting, keeperCard, keptBy, placeCard, asksShown, postsShown, signpost, taken, treeCard } from './square.mjs';
 import { teamCard } from './team.mjs';
 
 const MANY = 6; // with more bots there is a row to find one
@@ -84,10 +86,12 @@ export function village(ui) {
   squareBed.dataset.spot = 'bed';
   const squareBox = button('spot', undefined, () => ui.go('mail'));
   squareBox.dataset.spot = 'box';
+  const squareTree = button('spot', undefined, () => ui.openCard(treeCard));
+  squareTree.dataset.spot = 'tree';
   const squareDog = button('spot', undefined, () => { ui.go('notes'); ui.open(taken); });
   squareDog.dataset.spot = 'dog';
   const bird = el('span', 'bird');
-  land.append(ground, squareBoard, squareBed, squareBox, squareDog, bird, roads);
+  land.append(ground, squareBoard, squareTree, squareBed, squareBox, squareDog, bird, roads);
   let tops = new Map(); // bot id to where its window was
   let watched = false; // whether somebody saw the last picture, with everybody where they belong
   let greeted = false;
@@ -261,11 +265,11 @@ export function village(ui) {
   }
 
   // One row of the land: its steps, and then what stands on it.
-  function drawRow(row, i, { hour, width, lit, grown, mail, plots }) {
+  function drawRow(row, i, { hour, width, lit, grown, mail, plots, tree, home }) {
     const own = (px, x, y, w, h) => at(paint(px, w, h), x, y);
     const parts = i ? [own(drawSteps(row, hour), stepsAt(row, width), 0, STEP, row.h - PATH)] : [];
     const pavement = () => own(drawPavement(width, hour), 0, row.h - PATH, width, PATH);
-    if (row.kind === 'square') parts.push(own(drawSquare(width, hour, { mail, bed: plots }), 0, 0, width, SQUARE_H));
+    if (row.kind === 'square') parts.push(own(drawSquare(width, hour, { mail, bed: plots, tree: tree.stage, home }), 0, 0, width, SQUARE_H));
     if (row.kind === 'street') parts.push(own(drawHouses(row, width, hour, lit), 0, 0, width, row.h));
     if (row.kind === 'empty') parts.push(pavement(), own(drawEmpty(hour), 5, -1, EMPTY_W, EMPTY_H));
     if (row.kind === 'places') parts.push(pavement(), ...row.at.map((x, n) => {
@@ -355,7 +359,9 @@ export function village(ui) {
       return [row, node];
     });
     for (const [id, node] of guests) if (!state.guests.here.some((one) => one.id === id)) { eyes.unobserve(node); clearTimeout(watching.get(id)); watching.delete(id); node.remove(); guests.delete(id); drawn.delete(`guest ${id}`); }
-    let onSquare = 0;
+    const onSquare = state.guests.here.filter(({ at: place }) => !standing(plan, place)).map(({ id }) => id);
+    const rider = state.tree.stage >= SWING.from && SWING.x + 7 <= spots(plan.width).box[0] ? // in a narrow panel the box is in front of the swing
+      onSquare.find((id) => RIDERS[id]) : undefined;
     for (const { id, at: place } of state.guests.here) {
       if (!guests.has(id)) {
         const node = button('guest', undefined, () => { ui.on.guestSeen(id); ui.open(guest, id); });
@@ -363,13 +369,13 @@ export function village(ui) {
         guests.set(id, node);
         eyes.observe(node);
       }
-      const [w, h] = sizeOf(GUESTS[id]);
-      const there = standing(plan, place);
-      const { guest: x, foot, row } = there ?? { guest: squareSpots(plan.width).guests[onSquare], foot: plan.rows[0].pave + PATH - LOW + 1, row: 0 };
-      if (!there) onSquare += 1;
+      const rides = id === rider;
+      const [w, h] = sizeOf((rides ? RIDERS : GUESTS)[id]);
+      const { guest: x, foot, row } = rides ? { guest: SWING.x - (w >> 1), foot: id === 'bat' ? SWING.y - 2 : SWING.y + 3, row: 0 }
+        : standing(plan, place) ?? { guest: squareSpots(plan.width).guests[onSquare.filter((one) => one !== rider).indexOf(id)], foot: plan.rows[0].pave + PATH - LOW + 1, row: 0 };
       const node = at(guests.get(id), Math.max(0, x), foot - h, w, h);
-      if (changed(`guest ${id}`, hour)) node.replaceChildren(guestPicture(id, K, hour));
-      node.setAttribute('aria-label', `${t.guests[id]}, ${nameOf(place, state)}`);
+      if (changed(`guest ${id}`, [hour, rides])) node.replaceChildren(rides ? paint(drawRows(RIDERS[id], hour), w, h) : guestPicture(id, K, hour));
+      node.setAttribute('aria-label', `${t.guests[id]}, ${rides ? t.swing : nameOf(place, state)}`);
       nodes.push([row, node]);
     }
     return nodes;
@@ -435,15 +441,16 @@ export function village(ui) {
 
     const lit = new Map(teams.map(({ id }) => [id, together(state, id)]));
     const mail = talks.some(({ phase }) => phase !== 'wait');
+    const something = state.news.guests.length || state.news.flowers.length || state.news.lots.length || state.news.posts.length || state.news.asks || state.news.paper;
     const plots = state.plots.map((one) => one && (one.left ? ['bud', 'seed'][one.left - 1] : one.colour));
     plan.rows.forEach((row, i) => {
       if (!ground.children[i]) ground.append(el('div'));
       const node = at(ground.children[i], 0, row.y, width, row.h);
       const { y, pave, houses = [], ...from } = row;
-      if (!changed(`row ${i}`, [hour, width, from, houses.map(({ id, x }) => [x, lit.get(id) ?? 0]), row.kind === 'square' ? [mail, plots, Math.max(0, Math.min(80, grown - LANTERNS))] : grown >= LANTERNS])) return;
+      if (!changed(`row ${i}`, [hour, width, from, houses.map(({ id, x }) => [x, lit.get(id) ?? 0]), row.kind === 'square' ? [mail, plots, state.tree.stage, !something, Math.max(0, Math.min(80, grown - LANTERNS))] : grown >= LANTERNS])) return;
       node.className = `band is-${row.kind}`;
       node.style.background = row.kind === 'places' ? `${scene(hour).lawn} 0 0 / ${LOT_W * K}px ${PLACE_H * K}px repeat-x` : '';
-      node.replaceChildren(...drawRow(row, i, { hour, width, lit, grown, mail, plots }));
+      node.replaceChildren(...drawRow(row, i, { hour, width, lit, grown, mail, plots, tree: state.tree, home: !something }));
       if (i) return;
       node.style.background = `${scene(hour).sky} 0 0 / ${64 * K}px ${SKY * K}px repeat-x rgb(${HOURS[hour].sky[4]})`;
       if (hour !== 'day') node.prepend(drawStars(width, Math.max(0, Math.min(80, grown - LANTERNS))));
@@ -466,7 +473,6 @@ export function village(ui) {
 
     const focused = land.contains(document.activeElement) ? document.activeElement : null;
     const where = spots(width);
-    const something = state.news.guests.length || state.news.flowers.length || state.news.lots.length || state.news.posts.length || state.news.asks || state.news.paper;
     // Whoever stands in front takes the presses there, and the rest of what is behind stays free.
     const { bots: stand } = squareSpots(width);
     const front = [...out].filter(([id, { place }]) => place === 'square' && by.has(id)).map(([, { seat }]) => stand[seat]);
@@ -484,6 +490,8 @@ export function village(ui) {
     at(squareDog, squareSpots(width).dog, plan.rows[0].pave + 4 - DOG_H, DOG_W, DOG_H).setAttribute('aria-label', t.dogHere);
     if (changed('dog', hour)) squareDog.replaceChildren(paint(drawDog(hour, { kind: 'notes' }), DOG_W, DOG_H));
     at(squareBox, ...where.box).setAttribute('aria-label', t.box);
+    squareTree.hidden = where.tree[2] < 12; // no room beside the box: the board shows it
+    at(squareTree, ...where.tree).setAttribute('aria-label', `${t.tree}, ${t.treeDay(state.tree.days)}, ${t.treeLooks[state.tree.stage]}`);
     at(squareBed, ...free(where.bed)).setAttribute('aria-label', t.bed);
     const standingThere = [...updatePosts(plan, state), ...updateThings(plan, state)];
     const regularOf = (place) => { const post = state.posts.find((one) => one.place === place && one.up); return post && by.get(post.id)?.name; };

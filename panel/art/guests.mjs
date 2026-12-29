@@ -26,6 +26,13 @@ export const GUESTS = {
   beetle: [
     '....d........d....', '...dd........dd...', '...d..........d...', '...dd.d....d.dd...', '....ddd....ddd....', '......dddddd......', '..d..ddwddwdd..d..', '...d.dddddddd.d...', '....bbbbDDbbbb....', '...dbbbbDDbbbbd...', '..d.bwbbDDbbbb.d..', '....bwbbDDbbbb....', '..ddbbbbDDbbbbdd..', '.d...bbbDDbbb...d.', '......bbDDbb......'],
 };
+// On the swing of the village tree, 13 cells wide so they fit between its ropes: those that come to the square for the sky or because everybody rests.
+export const RIDERS = {
+  deer: ['..b.b...b.b..', '..bbb...bbb..', '....b...b....', '.a..aaaaa..a.', '..aaaaaaaaa..', '....akaka....', '....aaaaa....', '.....eoe.....', '....aaaaa....', '...aawwwaa...', '...aawwwaa...', '...aaaaaaa...', '...aa...aa...', '...aa...aa...', '...kk...kk...'],
+  sheep: ['...ww.w.ww...', '..wwwwwwwww..', '.kwwwwwwwwwk.', '.kkwkkkkkwkk.', '...kkwkwkk...', '...kkkkkkk...', '..wwkkkkkww..', '.wwwwWwWwwww.', '.wwWwwwwwWww.', '.wwwwWwWwwww.', '..wwwwwwwww..', '...kk...kk...', '...kk...kk...', '...kk...kk...'],
+  lizard: ['..LLL...LLL..', '..LkwLLLkwL..', '..LkkLLLkkL..', '..LLLLLLLLL..', '...LkkkkkL...', '....LyyyL....', '..LLyyyyyLL..', '.LL.LyyyL.LL.', '....LyyyL....', '....LLLLL..LL', '...LLL.LLLLL.', '...LL...LL...', '..LLL...LLL..'],
+  bat: ['.....k.k.....', '.....v.v.....', '...VvvvvvV...', '..VVvvvvvVV..', '..VVvvwvvVV..', '..VVvwwwvVV..', '..VVvvwvvVV..', '...VvvvvvV...', '....vvvvv....', '....vwvwv....', '....yvvvy....', '....vvvvv....', '....vv.vv....', '....v...v....'],
+};
 export const KEEPSAKES = {
   // what is left behind, at most 12 by 12
   hedgehog: ['....gg.g....', '..g.ggg.g...', '...grrrg....', '..rrrrrrrr..', '..ryrrryrr..', '..rrrrrrrr..', '...rryrrr...', '...rrrrry...', '....rrrr....', '.....rr.....'],
