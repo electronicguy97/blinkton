@@ -20,6 +20,7 @@ export function createView(root, on) {
   main.tabIndex = -1;
   const troubles = el('div', 'troubles');
   troubles.setAttribute('role', 'status');
+  let told = []; // the notices that are there
   const over = el('div', 'over');
   const toast = el('p', 'toast');
   toast.setAttribute('role', 'status');
@@ -149,7 +150,10 @@ export function createView(root, on) {
     if (!state) return;
     root.dataset.hour = state.hour;
     drawBar();
-    troubles.replaceChildren(...state.troubles.map((word) => el('p', 'trouble', t[word])));
+    const fresh = state.troubles.findIndex((word) => !told.includes(word));
+    told = state.troubles;
+    troubles.replaceChildren(...told.map((word) => el('p', 'trouble', t[word])));
+    if (fresh >= 0) troubles.scrollTop = troubles.children[fresh].offsetTop - troubles.offsetTop; // a new one is not left out of sight
     const seen = top();
     while (top().about?.(state) === false) open.pop();
     if (top() !== seen) {

@@ -461,6 +461,17 @@ export default (test, openPage) => {
     return page;
   });
 
+  for (const language of ['ko', 'en']) test(`알림을 끝까지 넘겨 둔 뒤에 저장이 실패해도 그 알림이 보인다 (${language})`, async () => {
+    const page = await openPage('panel/index.html', { width: 219, height: 320, language, still: true, before: `localStorage.setItem('v2.head', '"torn"'); window.fails = [];
+      window.orca = { on() {}, host: { call: async () => ({ agents: [] }) }, plugin: { request: async () => { throw new Error('off'); } }, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), keys: async () => Object.keys(localStorage), set: () => new Promise((_, fail) => { fails.push(fail); }), delete: async () => {} } };` });
+    await page.until(`document.querySelectorAll('.trouble').length === 3 && fails.length`, '셋을 알리지 않습니다', 5500);
+    await page.evaluate(`document.querySelector('.troubles').scrollTop = 999; window.failing = setInterval(() => fails.splice(0).forEach((fail) => fail(new Error('no space'))), 20)`);
+    await page.until(`document.querySelectorAll('.trouble').length === 4`, '저장하지 못한 것을 알리지 않습니다', 5500);
+    check(await page.evaluate(`Math.abs(document.querySelector('.trouble').getBoundingClientRect().top - document.querySelector('.troubles').getBoundingClientRect().top) < 2`), '새 알림이 칸 밖에 있습니다');
+    await page.evaluate('clearInterval(failing)');
+    return page;
+  });
+
   test('이름이 글이 아닌 작업 공간이 있어도 나머지 봇이 모두 나온다', async () => {
     const { default: activate } = await import('../worker/worker.mjs');
     const asks = {};
