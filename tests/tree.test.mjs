@@ -147,6 +147,65 @@ export default (test, openPage) => {
     }
   });
 
+  test('성장 소식은 같은 날 다 지은 긴 의자의 소식을 지우지 않는다', async () => {
+    for (const language of ['ko', 'en']) {
+      const page = await openPage('panel/index.html', { width: 219, height: 640, language, still: true, before: linked(town(0, { quiet: on(14), cleared: 8, shown: 8, visit: { lots: ['garden'], asks: 0, guests: 12 } })) });
+      await ready(page);
+      await page.press('[data-spot="board"]');
+      await page.until(`document.querySelector('.trees')`, '게시판에 나무가 없습니다');
+      const rows = await page.evaluate(`[...document.querySelectorAll('.told')].map((row) => row.textContent)`);
+      const { places, tree, boardNew } = WORDS[language];
+      check(rows.some((row) => row.includes(places.tree)) && rows.some((row) => row.includes(tree)), `소식이 ${rows.join(' | ')}`);
+      check((await page.text('.page')).replaceAll(' ', '').includes(`${boardNew}${rows.length}`.replaceAll(' ', '')), `${rows.length}줄인데 건수가 다릅니다: ${(await page.text('.page')).slice(0, 80)}`);
+      await page.close();
+    }
+  });
+
+  test('게시판을 열어 둔 채 날이 바뀌거나 시계가 뛰어도 소식과 건수와 그림이 함께 바뀐다', async () => {
+    const page = await openPage('panel/index.html', { width: 219, height: 640, still: true, before: `{ const R = Date; window.ahead = 0; window.Date = class extends R { constructor(...a) { super(...(a.length ? a : [R.now() + ahead])); } static now() { return R.now() + ahead; } }; } ${linked(town(0, { quiet: on(1) }))}` });
+    await ready(page);
+    await page.press('[data-spot="board"]');
+    await page.until(`document.querySelector('.trees')`, '게시판에 나무가 없습니다');
+    const at = async (n, line) => {
+      await page.evaluate(`ahead = ${n - 1} * 86400000; minutes.forEach((job) => job())`);
+      await page.until(`document.querySelector('.page').textContent.includes('마을 나무${n}일째') || document.querySelector('.page').textContent.includes('마을 나무 ${n}일째')`, `${n}일째가 되지 않습니다`);
+      const text = await page.text('.page');
+      check(line ? text.includes(line) && /달라진 것 ?1/.test(text) : !/(오늘|일 전) .*?(되었습니다|피었습니다)/.test(text) && !/달라진 것 ?1/.test(text), `${n}일째: ${text.slice(0, 140)}`);
+    };
+    await at(1, null);
+    await at(14, '오늘 어린나무가 되었습니다.');
+    await at(45, '오늘 꽃이 피었습니다.');
+    await at(46, '1일 전 꽃이 피었습니다.');
+    await at(15, '1일 전 어린나무가 되었습니다.');
+    await at(52, null);
+    return page;
+  });
+
+  test('낮거나 좁은 창의 카드와 게시판에서도 그림이 잘리지 않고, 219px에서는 두 장이 나란하다', async () => {
+    for (const [width, height] of [[219, 320], [219, 640], [160, 320], [110, 320], [350, 800]]) for (const language of ['ko', 'en']) for (const contrast of [false, true]) {
+      const page = await openPage('panel/index.html', { width, height, language, still: true, before: linked(town(2, { quiet: on(90) })) });
+      if (contrast) await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });
+      await ready(page);
+      await page.press('[data-spot="board"]');
+      await page.until(`document.querySelector('.trees')`, '게시판에 나무가 없습니다');
+      const fits = async (where) => {
+        const { over, tops, shape, split } = await page.evaluate(`(() => { const box = document.querySelector('${where}'); const all = [...box.querySelectorAll('.trees canvas')].map((one) => one.getBoundingClientRect()); const right = box.getBoundingClientRect().left + box.clientWidth;
+          return { over: Math.max(${where === '.card' ? 'box.scrollWidth - box.clientWidth, ' : ''}...[...box.querySelectorAll('.trees, .trees *, h2')].map((one) => one.getBoundingClientRect().right - right)), tops: new Set(all.map(({ top }) => Math.round(top))).size, split: [...box.querySelectorAll('h2 small')].some((one) => one.getClientRects().length > 1 || one.offsetHeight > 30), shape: Math.max(...all.map((b) => Math.abs(b.height / b.width - 52 / 48))) }; })()`);
+        check(over <= 0.5 || (where === '.page' && width < 160), `${width}×${height} ${language} ${where}: ${over}px 넘칩니다`);
+        check(width < 219 || tops === 1, `${width}×${height} ${language} ${where}: 두 장이 위아래로 갈라집니다`);
+        check(where === '.page' || !split, `${width}×${height} ${language}: 날수가 두 줄로 갈라집니다`);
+        check(shape < 0.03, `${where}: 그림의 비율이 ${shape} 다릅니다`);
+      };
+      await fits('.page');
+      await page.evaluate(`[...document.querySelectorAll('.told')].find((row) => row.textContent.includes(${JSON.stringify(WORDS[language].tree)})).click()`);
+      await page.until(`document.querySelector('.card .trees')`, '카드가 나오지 않습니다');
+      await fits('.card');
+      await page.shot(`tree-low-${width}-${height}-${language}${contrast ? '-contrast' : ''}`);
+      check(page.problems.length === 0, page.problems.join());
+      await page.close();
+    }
+  });
+
   for (const width of [110, 160, 180, 219, 280, 350, 500]) test(`폭 ${width}px에서 나무가 게시판, 화단, 우체통, 손님을 누르는 곳을 가리지 않는다`, async () => {
     for (const n of [1, 90, 365]) {
       const page = await openPage('panel/index.html', { width, height: 600, still: true, before: linked(town(6, { quiet: on(n), guests: met('deer', 'snail') })) });
@@ -174,7 +233,7 @@ export default (test, openPage) => {
       check(page.problems.length === 0, page.problems.join());
       return { page, riders: labels.filter((one) => one.endsWith(', 그네')) };
     };
-    for (const [n, width, guests, want] of [[89, 219, ['deer', 'sheep'], []], [90, 219, ['deer', 'sheep'], ['deer']], [90, 219, ['snail', 'sheep'], ['sheep']], [365, 500, ['bat', 'snail'], ['bat']], [90, 219, ['snail', 'crab'], []], [90, 217, ['deer'], []], [200, 110, ['lizard'], []]]) {
+    for (const [n, width, guests, want] of [[89, 219, ['deer', 'sheep'], []], [90, 219, ['deer', 'sheep'], ['deer']], [90, 219, ['snail', 'sheep'], ['sheep']], [365, 500, ['bat', 'snail'], ['bat']], [90, 219, ['snail', 'crab'], []], [90, 218, ['deer'], ['deer']], [90, 217, ['deer'], []], [200, 110, ['lizard'], []]]) {
       const { page, riders } = await riding(n, width, guests);
       assert.deepEqual(riders, want.map((id) => `${WORDS.ko.guests[id]}, 그네`), `${n}일째 ${width}px ${guests}`);
       if (want.length && width === 219) {
@@ -223,7 +282,7 @@ export default (test, openPage) => {
     return page;
   });
 
-  test('고대비와 200% 배율에서도 카드와 게시판의 글이 다 보이고, 나무에는 움직이는 것이 없다', async () => {
+  test('고대비와 200% 배율에서도 게시판의 글이 다 보이고, 나무에는 움직이는 것이 없다', async () => {
     for (const [width, height] of [[219, 640], [110, 320]]) for (const language of ['ko', 'en']) {
       const page = await openPage('panel/index.html', { width, height, language, before: linked(town(2, { quiet: on(365) })) });
       await page.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'forced-colors', value: 'active' }] });

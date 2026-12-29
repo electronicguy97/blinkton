@@ -166,9 +166,9 @@ export function board(ui, fresh) {
       const lot = lots.find(({ next }) => next);
       return [
         ['top', null, () => top(t.board, ui.back)],
-        ['new', state.tree.since, () => title(t.boardNew, lines.length + grew(state) || undefined)],
+        ['new', state.tree.days, () => title(t.boardNew, lines.length + grew(state) || undefined)],
         ...lines.map(([key, make]) => [`new ${key}`, null, make]),
-        ...(grew(state) ? [['new tree', state.tree.since, () => told(paint(drawRows(LITTLE, 'day'), ...sizeOf(LITTLE)), t.tree, t.treeCame(state.tree.since, t.treeDid[state.tree.stage]), () => { ui.go('village'); ui.openCard(treeCard); })]] : []),
+        ...(grew(state) ? [['grew', state.tree.days, () => told(paint(drawRows(LITTLE, 'day'), ...sizeOf(LITTLE)), t.tree, t.treeCame(state.tree.since, t.treeDid[state.tree.stage]), () => { ui.go('village'); ui.openCard(treeCard); })]] : []),
         ...(lines.length || grew(state) ? [] : [['none', null, () => el('p', 'soft pad', t.boardNone)]]),
         ['gone', null, () => el('p', 'soft pad', t.boardGone)],
         ...(soon.gift || soon.post || soon.flower ? [['soon', null, () => title(t.soonHead)]] : []),
