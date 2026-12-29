@@ -13,6 +13,8 @@ html { scrollbar-width: none; }
 .foot .rename, .card .rename button { min-width: 0; }
 .page button:disabled { cursor: default; }
 .page .done .line.is-unknown { border-left-color: var(--shade-light); } .line small { flex-basis: 100%; }
+/* However many there are, they leave the page its room, and scroll in their own. */
+.troubles { max-height: 30vh; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--ink-soft) #942a37; }
 .trouble { padding: 6px 10px; background: #942a37; text-align: center; }
 .toast { pointer-events: none; position: absolute; inset: auto 0 0; z-index: 7; margin: 8px; padding: 10px; border: 2px solid var(--lamp); background: var(--edge); text-align: center; font-size: 15px; }
 body > main > .hello { padding: 14px 16px; }

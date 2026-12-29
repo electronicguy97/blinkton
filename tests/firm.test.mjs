@@ -446,6 +446,21 @@ export default (test, openPage) => {
     return page;
   });
 
+  for (const language of ['ko', 'en']) test(`알림이 여럿이어도 작은 창에 본문이 남고, 알림은 끝까지 넘겨 볼 수 있다 (${language})`, async () => {
+    const page = await openPage('panel/index.html', { width: 219, height: 320, language, still: true, before: `localStorage.setItem('v2.head', '"torn"'); window.minutes = []; window.setInterval = (job) => { minutes.push(job); return 0; };
+      window.orca = { on() {}, host: { call: async () => ({ agents: [] }) }, plugin: { request: async () => { throw new Error('off'); } }, storage: { get: async (key) => JSON.parse(localStorage.getItem(key)), keys: async () => Object.keys(localStorage), set: async () => { throw new Error('no space'); }, delete: async () => {} } };` });
+    await page.until(`document.querySelectorAll('.trouble').length === 4`, '넷을 모두 알리지 않습니다', 5500);
+    await page.press('[data-tab="setup"]');
+    const room = await page.evaluate(`document.querySelector('.page').clientHeight`);
+    check(room >= 120, `본문이 ${room}px만 남습니다`);
+    const end = `(() => { const box = document.querySelector('.troubles').getBoundingClientRect(), last = [...document.querySelectorAll('.trouble')].at(-1).getBoundingClientRect(); return Math.abs(last.bottom - box.bottom) < 2; })()`;
+    check(await page.evaluate(`document.querySelector('.troubles').scrollTop = 999, ${end}`), '마지막 알림까지 넘어가지 않습니다');
+    await page.evaluate('window.drawn = document.querySelector(".trouble"); minutes.forEach((job) => job())');
+    await page.until('!drawn.isConnected', '다시 그리지 않습니다');
+    check(await page.evaluate(end), '다시 그리면 읽던 자리를 잃습니다');
+    return page;
+  });
+
   test('이름이 글이 아닌 작업 공간이 있어도 나머지 봇이 모두 나온다', async () => {
     const { default: activate } = await import('../worker/worker.mjs');
     const asks = {};
