@@ -393,7 +393,7 @@ export default (test, openPage) => {
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
     await page.press('[data-remake]');
-    await page.until(`document.querySelector('.toast').textContent === '지침서로 다시 만들었습니다. 하는 일은 여행입니다.'`, '다시 만든 결과를 알리지 않습니다');
+    await page.until(`document.querySelector('.toast').textContent === '지침서로 모습을 다시 만들었습니다. 역할은 여행입니다.'`, '다시 만든 결과를 알리지 않습니다');
     check((await looks())['대장'].role === 'travel' && await page.evaluate(`read.join()`) === 'folder:1', '다시 만들지 않거나 다른 봇까지 읽습니다');
     await page.noSideScroll('봇 화면');
     await page.shot('remake-219');
@@ -419,7 +419,7 @@ export default (test, openPage) => {
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
     await page.press('[data-remake]');
-    await page.until(`document.querySelector('.toast').textContent === '지침서(SOUL.md, CLAUDE.md, AGENTS.md)가 없거나 링크라서 읽지 않았습니다. 모습은 그대로입니다.'`, '지침서가 없는 것을 알리지 않습니다');
+    await page.until(`document.querySelector('.toast').textContent === '지침서(SOUL.md, CLAUDE.md, AGENTS.md)가 없거나 바로가기 링크여서 읽지 못했습니다. 기존 모습을 유지합니다.'`, '지침서가 없는 것을 알리지 않습니다');
     check(await page.evaluate(`town().then((v) => JSON.stringify(v.residents.map((r) => [r.look, r.chosen])))`) === before, '지침서가 없는데 모습을 바꿉니다');
     return page;
   });

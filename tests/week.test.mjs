@@ -58,7 +58,7 @@ export default (test, openPage) => {
   test('아래에서 기다리는 봇은 바쁜 봇이라 하지 않고, 찾는 동안에도 기다림 줄이 남는다', async () => {
     const page = await openPage('demo/index.html?bots=20', { width: 219, height: 420, still: true });
     await page.evaluate(`for (const i of [2]) fake.roster('home-' + i, []); fake.agent({ home: 'home-17', key: 'k', state: 'wait', since: Date.now() - 70 * 60000, at: Date.now() })`);
-    check(await page.text('.below') === '아래에 기다리는 봇 1', `알림이 ${await page.text('.below')}`);
+    check(await page.text('.below') === '아래에 기다리는 봇 1명', `알림이 ${await page.text('.below')}`);
     await page.press('.below');
     check(await page.evaluate('document.activeElement.dataset.bot') === 'r18', '기다리는 봇으로 가지 않습니다');
     await page.press('.find');
@@ -80,7 +80,7 @@ export default (test, openPage) => {
     check(await page.evaluate(`!!document.activeElement.closest('.undo')`), `모두 치운 뒤 초점이 ${await page.evaluate('document.activeElement.className')}`);
     await page.key('Enter', 13, '\r');
     check(await page.evaluate(`document.activeElement.className === 'done'`), `되돌린 뒤 초점이 ${await page.evaluate('document.activeElement.className')}`);
-    check((await page.text('.page')).includes('되돌린 쪽지 2장은 다시 치워도 마을 공사에 더하지 않습니다') && !(await page.text('.page')).includes('더 치우면'), `되돌린 뒤 ${await page.text('.page')}`);
+    check((await page.text('.page')).includes('돌려놓은 쪽지 2장은 이미 반영되어 다시 치워도 마을 공사에 더해지지 않습니다') && !(await page.text('.page')).includes('더 치우면'), `되돌린 뒤 ${await page.text('.page')}`);
     await page.shot('week-counted-219');
     await page.evaluate(`document.querySelector('.all .wide').focus()`);
     await page.key('Enter', 13, '\r');
@@ -150,7 +150,7 @@ export default (test, openPage) => {
     await page.press('[data-bot="r1"]');
     await page.press('[data-tab="notes"]');
     await page.press('[data-note="r6"] .keep');
-    check(!(await page.evaluate(`document.querySelector('.done')`)) && /6장 더 치우면 한철 지난 가게/.test(await page.text('.goal')), `마지막 쪽지 뒤에 ${await page.text('.page')}`);
+    check(!(await page.evaluate(`document.querySelector('.done')`)) && /6장 더 치우면 철 지난 가게 완성/.test(await page.text('.goal')), `마지막 쪽지 뒤에 ${await page.text('.page')}`);
     await page.shot('week-last-219');
     const night = await openPage('demo/index.html', { width: 219, still: true, hour: 23, before: seed({ cleared: 5 }, { notes: { 4: [done(5)], 6: [done(3)] } }) });
     await night.press('[data-tab="notes"]');
@@ -178,7 +178,7 @@ export default (test, openPage) => {
     await page.press('.card > .wide:last-child');
     await page.press('[data-thing="empty"]');
     await page.press('.card .wide');
-    check(await page.evaluate(`document.activeElement.dataset.spot`) === 'bed' && (await page.text('.over + .toast')) === '빨간 튤립, 광장 화단에서 다시 고를 수 있습니다.', '거둔 꽃이 어디로 갔는지 모릅니다');
+    check(await page.evaluate(`document.activeElement.dataset.spot`) === 'bed' && (await page.text('.over + .toast')) === '빨간 튤립은 광장 화단에서 다시 꺼낼 수 있습니다.', '거둔 꽃이 어디로 갔는지 모릅니다');
     await page.press('[data-spot="bed"]');
     check((await page.text('.hand')).includes('1'), '거둔 꽃이 화단에 없습니다');
     return page;

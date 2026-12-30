@@ -239,7 +239,7 @@ export default (test, openPage) => {
     const beside = await page.evaluate(`(() => { const [a, b] = [...document.querySelectorAll('.villager')].map((n) => n.getBoundingClientRect()); return Math.abs(a.top - b.top) < 14; })()`);
     check(beside, '함께 일한 두 봇이 한 줄에 있지 않습니다');
     await page.press('[data-tab="mail"]');
-    check((await page.text('.often')).includes(language === 'ko' ? '지금 이웃해서 쉽니다' : 'Resting side by side now'), '편지 탭에 이웃해서 쉰다고 나오지 않습니다');
+    check((await page.text('.often')).includes(language === 'ko' ? '지금 나란히 쉬는 중' : 'Resting side by side now'), '편지 탭에 이웃해서 쉰다고 나오지 않습니다');
     await page.press('[data-tab="village"]');
     await page.press('[data-place="garden"]');
     await page.noSideScroll('장소 카드');

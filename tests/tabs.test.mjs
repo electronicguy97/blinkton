@@ -31,7 +31,7 @@ export default (test, openPage) => {
 
   test('일이 없을 때 쪽지, 편지, 꾸미기, 게시판에도 안내가 있다', async () => {
     const page = await openPage('demo/index.html?bots=0', { width: 219, still: true });
-    for (const [tab, words] of [['notes', '볼 것이 없습니다'], ['mail', '아직 편지가 없습니다'], ['setup', '아직 봇이 없습니다']]) {
+    for (const [tab, words] of [['notes', '확인할 쪽지가 없습니다'], ['mail', '아직 편지가 없습니다'], ['setup', '아직 봇이 없습니다']]) {
       await page.press(`[data-tab="${tab}"]`);
       check((await page.text('.page')).includes(words), `${tab}에 "${words}"가 없습니다`);
       await page.noSideScroll(tab);
@@ -39,7 +39,7 @@ export default (test, openPage) => {
     }
     await page.press('[data-tab="village"]');
     await page.press('[data-spot="board"]');
-    check((await page.text('.next')) === '꽃밭쪽지 3장 더' && (await page.text('.news')).includes('첫 신문은 내일'), `게시판이 ${await page.text('.page')}`);
+    check((await page.text('.next')) === '꽃밭쪽지 3장 남음' && (await page.text('.news')).includes('첫 신문은 내일'), `게시판이 ${await page.text('.page')}`);
     await page.press('.back');
     check(await page.evaluate('document.activeElement.dataset.spot') === 'board', '게시판에서 돌아오지 않습니다');
     await page.press('[data-spot="box"]');
@@ -116,10 +116,10 @@ export default (test, openPage) => {
     check(await page.evaluate(`!document.querySelector('.notice')`), '팀이 처음 생겼는데 소식이 나옵니다');
     await say(`${ask([[0, 1, 5]], 9e5)},${ask([[0, 2, 4]], 8e5)}`);
     await say(`${ask([[0, 1, 5]], 9e5)},${ask([[0, 2, 4], [1, 3, 3]], 8e5)}`);
-    check(await page.text('.notice p') === '도장이 → 대장네 이사별이 · 3번 주고받음', `소식이 "${await page.text('.notice p')}"`);
+    check(await page.text('.notice p') === '도장이, 대장 팀에 합류했습니다.별이 · 3회 주고받음', `소식이 "${await page.text('.notice p')}"`);
     await page.noSideScroll('소식');
     await page.press('.notice button');
-    check((await page.text('.notice p')).startsWith('망치 → 대장네 이사'), '다음 소식이 나오지 않습니다');
+    check((await page.text('.notice p')).startsWith('망치, 대장 팀에 합류했습니다.'), '다음 소식이 나오지 않습니다');
     await page.press('.notice button');
     await page.town();
     await page.go('demo/index.html');
@@ -135,12 +135,12 @@ export default (test, openPage) => {
     const day = dayOf(Date.now(), 1);
     const page = await openPage('demo/index.html', { width: 219, still: true, ...seeded({ cleared: 22, paper: { to: dayOf(Date.now(), 3) }, days: { [day]: { cleared: 7, built: ['pond'], asks: { 'r1 r2': 14, 'r1 r3': 2 }, works: { r1: { done: 3 }, r2: { failed: 1 } } } } }) });
     await page.press('[data-spot="board"]');
-    check((await page.text('.news')).includes('새 신문이 왔습니다'), '새 신문을 알리지 않습니다');
+    check((await page.text('.news')).includes('새 신문이 도착했습니다'), '새 신문을 알리지 않습니다');
     await page.press('.news');
     const lines = await page.evaluate(`[...document.querySelectorAll('.gazette > :not(.print)')].map((n) => n.textContent)`);
     const [, month, date] = day.split('-').map(Number);
     check(lines[0] === '깜빡동 신문' && lines[1].startsWith(`${month}월 ${date}일 `), `날짜가 ${lines[1]}`);
-    check(lines.slice(2).join('|') === '연못이 생겼습니다|쪽지 7장을 치웠고, 새로 생긴 것은 연못입니다.|가장 많이 주고받은 사이는 대장 · 별이, 14번입니다.|일을 끝낸 봇은 2개입니다.', `신문이 ${lines.slice(2).join('|')}`);
+    check(lines.slice(2).join('|') === '연못이 생겼습니다|쪽지 7장을 치워 연못이 새로 생겼습니다.|가장 자주 소통한 사이는 대장 · 별이 (14회)입니다.|봇 2명이 일을 마쳤습니다.', `신문이 ${lines.slice(2).join('|')}`);
     await page.noSideScroll('신문');
     await page.shot('paper-219');
     await page.press('.back');
@@ -168,8 +168,8 @@ export default (test, openPage) => {
     await page.press('[data-tab="mail"]');
     await page.evaluate(`fake.letters([[0, 1, 'ask', 3], [0, 1, 'ask', 2], [2, 3, 'ask', 38], [4, 5, 'ask', 0]].map(([a, b, kind, ago], i) => ({ n: i + 1, id: 'm' + i, from: 'home-' + a, to: 'home-' + b, kind, at: Date.now() - ago * 60000 })))`);
     const talks = await page.evaluate(`[...document.querySelectorAll('.talk')].map((n) => [...n.children].slice(0, 2).map((one) => one.textContent).join('').replace(/[▶◀]/, ' ')).join('|')`);
-    check(talks === '망치 도장이답을 기다리는 중38분째›|대장 별이답을 기다리는 중3분째›|까치 훈장님부탁이 가는 중›', `오가는 편지가 ${talks}`);
-    check((await page.text('.often li')).startsWith('대장 · 별이같은 집2') && (await page.text('.page')).includes('제목과 내용은 저장하지도 보여 주지도 않습니다'), '자주 주고받는 사이나 안내가 틀립니다');
+    check(talks === '망치 도장이답변을 기다리는 중38분째›|대장 별이답변을 기다리는 중3분째›|까치 훈장님부탁을 전하는 중›', `오가는 편지가 ${talks}`);
+    check((await page.text('.often li')).startsWith('대장 · 별이같은 집2') && (await page.text('.page')).includes('제목과 내용은 저장하거나 보여 주지 않습니다'), '자주 주고받는 사이나 안내가 틀립니다');
     await page.press('.talk .end');
     check(await page.evaluate('opened.home') === 'home-2', '얼굴을 눌러도 대화가 열리지 않습니다');
     await page.noSideScroll('편지');

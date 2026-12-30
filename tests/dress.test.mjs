@@ -91,7 +91,7 @@ export default (test, openPage) => {
     };
     const before = JSON.stringify(await lookOf(page, '대장'));
     await wear(card.replace('.', '.no'));
-    check(await page.text('.toast') === '모습 카드가 아닙니다.' && JSON.stringify(await lookOf(page, '대장')) === before, '틀린 카드를 받았습니다');
+    check(await page.text('.toast') === '올바른 모습 카드 형식이 아닙니다.' && JSON.stringify(await lookOf(page, '대장')) === before, '틀린 카드를 받았습니다');
     await wear(card);
     const [a, b] = [await lookOf(page, '대장'), await lookOf(page, '별이')];
     check(Object.keys(a).every((part) => a[part] === b[part]), '카드의 모습이 되지 않습니다');
@@ -118,7 +118,7 @@ export default (test, openPage) => {
     await page.press('[data-tab="setup"]');
     await page.press('[data-person="r1"]');
     await page.press('[data-door]');
-    check(await page.evaluate('document.activeElement.textContent') === '들이기', '내보낸 뒤 초점이 풀립니다');
+    check(await page.evaluate('document.activeElement.textContent') === '다시 불러오기', '내보낸 뒤 초점이 풀립니다');
     await page.press('.back');
     check(await page.evaluate(`[...document.querySelectorAll('.face')].at(-1).className`) === 'face is-away', '내보낸 봇이 목록 끝에 없습니다');
     await page.press('[data-tab="village"]');

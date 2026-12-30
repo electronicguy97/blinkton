@@ -107,7 +107,7 @@ export default (test, openPage) => {
     await finish(1, '"failed"');
     await finish(3, '"stopped"');
     check(await page.text('.count:not([hidden])') === '4', '기다리는 봇 하나와 쪽지가 있는 봇 셋을 더한 수가 아닙니다');
-    check(await page.evaluate(`document.querySelector('[data-tab="notes"]').getAttribute('aria-label')`) === '쪽지, 답을 기다리는 봇 1, 새 쪽지가 있는 봇 3', '두 수를 나누어 읽어 주지 않습니다');
+    check(await page.evaluate(`document.querySelector('[data-tab="notes"]').getAttribute('aria-label')`) === '쪽지, 답변을 기다리는 봇 1명, 새 쪽지가 있는 봇 3명', '두 수를 나누어 읽어 주지 않습니다');
     const shapes = await page.evaluate(`[...document.querySelectorAll('.note:not([hidden]) canvas')].map((c) => c.toDataURL())`);
     check(new Set(shapes).size === 3, '끝남, 실패, 중단의 쪽지가 같은 모양입니다');
     await page.shot('notes-sill');
@@ -131,7 +131,7 @@ export default (test, openPage) => {
     check(await order() === 'r1', `치운 뒤 남은 쪽지가 ${await order()}`);
     check(await page.evaluate(`!!document.activeElement.closest('.page') && document.activeElement !== document.querySelector('.page')`), '치운 뒤 초점이 목록에서 사라집니다');
     await finish(0, '"done"');
-    check(/^2번 끝남\d+:\d\d~\d+:\d\d›$/.test(await page.text('[data-note="r1"] .line')), `묶은 쪽지에 ${await page.text('[data-note="r1"] .line')}`);
+    check(/^끝남 2회\d+:\d\d~\d+:\d\d›$/.test(await page.text('[data-note="r1"] .line')), `묶은 쪽지에 ${await page.text('[data-note="r1"] .line')}`);
     await page.press('.goal');
     check(await page.evaluate(`document.activeElement.dataset.place`) === 'tree' && await page.evaluate(`document.querySelectorAll('.place').length`) === 2, '다음 자리로 가지 않거나 자란 곳이 없습니다');
     await page.press('[data-place="garden"]');
@@ -191,7 +191,7 @@ export default (test, openPage) => {
 
   for (const [width, language] of [[219, 'en'], [350, 'ko']]) test(`열 대화를 모르는 실패·중단 쪽지가 있을 때만 치우는 법을 한 줄로 알린다 (폭 ${width})`, async () => {
     const at = Date.now() - 5 * MIN;
-    const line = language === 'ko' ? '대화를 열 수 없는 실패·중단 쪽지는 치우기를 눌러 치웁니다.' : 'If a failed or stopped note has no chat to open, press Clear.';
+    const line = language === 'ko' ? '대화를 열 수 없는 실패·중단 쪽지는 치우기를 눌러 직접 정리하세요.' : 'If a failed or stopped note has no chat to open, press Clear.';
     let page;
     for (const [notes, is] of [[{ 1: [{ outcome: 'failed', at, pane: 'p1' }], 2: [{ outcome: 'done', at }] }, false], [{ 1: [{ outcome: 'done', at }], 2: [{ outcome: 'stopped', at }] }, true]]) {
       await page?.close();

@@ -71,13 +71,13 @@ export default (test, openPage) => {
     const hidden = () => page.evaluate(`document.querySelector('.below').hidden`);
     check(await hidden(), '아래에 바쁜 봇이 없는데 알립니다');
     await page.evaluate(`fake.agent({ home: 'home-16', key: 'a', state: 'work', since: 1, at: 1 }); fake.agent({ home: 'home-17', key: 'b', state: 'wait', since: 1, at: 1 })`);
-    check(await page.text('.below') === '아래에 기다리는 봇 1', `알림이 "${await page.text('.below')}"입니다`);
+    check(await page.text('.below') === '아래에 기다리는 봇 1명', `알림이 "${await page.text('.below')}"입니다`);
     await page.shot('below-219');
     await page.press('.below');
     await page.until(`document.querySelector('.below').hidden`, '내려간 뒤에도 알림이 남습니다');
     check(await page.evaluate('document.activeElement.dataset.bot') === 'r18', '기다리는 봇의 창문으로 가지 않습니다');
     await page.evaluate(`document.querySelector('.page').scrollTop = 0; fake.agent({ home: 'home-17', key: 'b', state: 'work', since: 1, at: 1 })`);
-    await page.until(`document.querySelector('.below').textContent === '아래에 바쁜 봇 2'`, '일하는 봇을 세지 않습니다');
+    await page.until(`document.querySelector('.below').textContent === '아래에 바쁜 봇 2명'`, '일하는 봇을 세지 않습니다');
     return page;
   });
 
@@ -125,15 +125,15 @@ export default (test, openPage) => {
   test('쉬는 봇은 밖에 나와 있고, 창문에 간 곳이 적히며, 일을 받으면 돌아오고, 밤에는 집에서 잔다', async () => {
     const page = await openPage('demo/index.html', { width: 219, still: true, ...seeded({ cleared: 24 }) });
     check(await outside(page) === 'r4,r6', `밖에 ${await outside(page)}`);
-    check(await page.text('[data-bot="r4"] .at') === '연못' && (await page.evaluate(`document.querySelector('[data-bot="r4"]').getAttribute('aria-label')`)) === '도장이, 쉬는 중, 있는 곳: 연못', '어디 갔는지 말하지 않습니다');
+    check(await page.text('[data-bot="r4"] .at') === '연못' && (await page.evaluate(`document.querySelector('[data-bot="r4"]').getAttribute('aria-label')`)) === '도장이, 연못에서 쉬는 중', '어디 갔는지 말하지 않습니다');
     check(await page.evaluate(`[...document.querySelectorAll('.villager')].every((v) => v.tabIndex === -1 && v.getAttribute('aria-hidden') === 'true')`), '같은 봇이 초점을 두 번 받습니다');
     await page.press('[data-out="r4"]');
     check(await page.evaluate('opened.home') === 'home-3', '나와 있는 봇을 눌러도 대화가 열리지 않습니다');
     await page.press('[data-place="pond"]');
-    check(await page.text('.card') === '연못단골 없음›지금 여기도장이대화 열기›놓은 것: 아직 없습니다›닫기', `장소 카드가 ${await page.text('.card')}`);
+    check(await page.text('.card') === '연못단골 없음›지금 여기도장이대화 열기›놓은 물건: 없음›닫기', `장소 카드가 ${await page.text('.card')}`);
     await page.evaluate(`fake.agent({ home: 'home-3', key: 'k', state: 'work', since: Date.now(), at: Date.now() })`);
     check(await outside(page) === 'r6' && await page.evaluate(`document.querySelector('[data-bot="r4"]').classList.contains('is-work') && document.querySelector('[data-bot="r4"] .at').hidden`), '일을 받았는데 밖에 있습니다');
-    check(await page.text('.card') === '연못단골 없음›놓은 것: 아직 없습니다›닫기', '떠난 뒤에도 카드에 남습니다');
+    check(await page.text('.card') === '연못단골 없음›놓은 물건: 없음›닫기', '떠난 뒤에도 카드에 남습니다');
     // The note stays on its sill for half an hour with the bot at home, and putting it away lets it go.
     await page.evaluate(`fake.agent({ home: 'home-3', key: 'k', state: 'done', outcome: 'done', since: Date.now(), at: Date.now() })`);
     check(await outside(page) === 'r6', '막 끝난 봇이 쪽지를 두고 나갑니다');

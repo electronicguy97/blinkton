@@ -66,7 +66,7 @@ export default (test, openPage) => {
       await page.until(`savedVillage().then((v) => v.residents[0].notes.length === 1)`, '닫힌 동안 끝난 일의 쪽지가 하나가 아닙니다');
     }
     await page.press('[data-tab="notes"]');
-    check((await page.text('.done .line')).includes('성공했는지는 모릅니다'), '결과를 모르는 일을 성공처럼 보여 줍니다');
+    check((await page.text('.done .line')).includes('성공 여부는 알 수 없습니다'), '결과를 모르는 일을 성공처럼 보여 줍니다');
     return page;
   });
 

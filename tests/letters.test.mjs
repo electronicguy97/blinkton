@@ -91,8 +91,8 @@ export default (test, openPage) => {
     await send(`[[1, 0, 1, 'ask', 60000], [2, 0, 4, 'ask', 0], [3, 3, 5, 'ask', 60000], [4, 5, 3, 'answer', 0, 3]]`);
     check(await page.evaluate(`[...document.querySelectorAll('.letter')].map((l) => l.className).join()`) === 'letter is-send,letter is-reply', '줄 위의 쪽지가 틀립니다');
     const label = (id) => page.evaluate(`document.querySelector('[data-bot="${id}"]').getAttribute('aria-label')`);
-    check(await label('r1') === '대장, 일하는 중, 별이의 답을 기다리는 중, 까치에게 맡기는 중', `맡긴 봇의 설명이 ${await label('r1')}`);
-    check(await label('r4') === '도장이, 쉬는 중, 있는 곳: 광장, 훈장님의 답이 오는 중' && await label('r2') === '별이, 일하는 중, 대장의 일을 맡고 있음', '받은 봇의 설명이 틀립니다');
+    check(await label('r1') === '대장, 일하는 중, 별이의 답변을 기다리는 중, 까치에게 부탁을 전하는 중', `맡긴 봇의 설명이 ${await label('r1')}`);
+    check(await label('r4') === '도장이, 광장에서 쉬는 중, 훈장님에게서 답변을 받는 중' && await label('r2') === '별이, 일하는 중, 대장의 부탁을 처리하는 중', '받은 봇의 설명이 틀립니다');
     check(await page.evaluate(`document.querySelector('[data-bot="r1"]').title`) === '대장\n편지 주고받는 중: 별이, 까치', `맡긴 봇의 이름표가 ${await page.evaluate(`document.querySelector('[data-bot="r1"]').title`)}`);
     // Whatever is drawn over a window leaves the middle of it, where the face is, and the sign of who waits.
     const covered = await page.evaluate(`(() => { const box = (n) => n.getBoundingClientRect(); const over = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;

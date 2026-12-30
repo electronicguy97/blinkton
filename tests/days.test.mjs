@@ -102,14 +102,14 @@ export default (test, openPage) => {
     await openBot(page, 'r2');
     check(await chosen(page) === day(1), `처음에 ${await chosen(page)}`);
     await page.evaluate(work);
-    check(await chosen(page) === day(0) && (await told(page)).endsWith('끝남 1'), `오늘 끝난 일이 "${await told(page)}"`);
+    check(await chosen(page) === day(0) && (await told(page)).endsWith('완료 1건'), `오늘 끝난 일이 "${await told(page)}"`);
     await page.evaluate(`document.querySelector('${cell(2)}').focus()`);
     await page.key('Tab', 9);
     check(await page.evaluate('document.activeElement.dataset.day') === day(1), 'Tab이 다음 날로 가지 않습니다');
     await page.key('Enter', 13, '\r');
-    check(await chosen(page) === day(1) && (await told(page)).endsWith(': 답을 기다리기 시작함'), `Enter로 고른 날이 "${await told(page)}"`);
+    check(await chosen(page) === day(1) && (await told(page)).endsWith(': 답변 대기함'), `Enter로 고른 날이 "${await told(page)}"`);
     await page.evaluate(work);
-    check(await chosen(page) === day(1) && await page.evaluate('document.activeElement.dataset.day') === day(1) && (await label(page, 0)).endsWith('끝남 2'), '새 일이 생기자 고른 날이나 초점이 바뀝니다');
+    check(await chosen(page) === day(1) && await page.evaluate('document.activeElement.dataset.day') === day(1) && (await label(page, 0)).endsWith('완료 2건'), '새 일이 생기자 고른 날이나 초점이 바뀝니다');
     return page;
   });
 
@@ -119,8 +119,8 @@ export default (test, openPage) => {
     await page.evaluate(`fake.place({ home: 'quiet', name: '조용이' })`);
     await openBot(page, 'r2');
     check(await page.evaluate(`[...document.querySelectorAll('.week button')].every((one) => !one.className)`) && await chosen(page) === day(0), '기록이 없는데 칸이 차 있습니다');
-    check((await told(page)).endsWith(': 기록 없음') && (await page.text('.week + p + p')).endsWith('깜빡동을 닫아 둔 동안의 일은 빠질 수 있습니다.'), `"${await told(page)}"`);
-    check(!(await page.text('.page')).includes('단골인 곳'), '단골이 아닌데 단골인 곳이 나옵니다');
+    check((await told(page)).endsWith(': 기록 없음') && (await page.text('.week + p + p')).endsWith('깜빡동을 닫아 둔 동안의 기록은 빠질 수 있습니다.'), `"${await told(page)}"`);
+    check(!(await page.text('.page')).includes('단골 자리'), '단골이 아닌데 단골 자리가 나옵니다');
     await page.shot('days-none-219');
     return page;
   });
@@ -132,7 +132,7 @@ export default (test, openPage) => {
     await none.close();
     const page = await openPage('demo/index.html?bots=40', { width: 219, height: 767, still: true, ...seeded({ days: { [day(0)]: { works: { r40: { done: 7 }, r39: { failed: 1 } } } } }) });
     await openBot(page, 'r40');
-    check(await page.evaluate(`document.querySelectorAll('.week').length`) === 1 && (await told(page)).endsWith(': 끝남 7'), `마흔째 봇이 "${await told(page)}"`);
+    check(await page.evaluate(`document.querySelectorAll('.week').length`) === 1 && (await told(page)).endsWith(': 완료 7건'), `마흔째 봇이 "${await told(page)}"`);
     await page.noSideScroll('마흔째 봇');
     return page;
   });
@@ -149,12 +149,12 @@ export default (test, openPage) => {
     await town.press('.card [data-go]');
     check(await town.text('.page h1') === '망치', `단골 줄이 ${await town.text('.page h1')}로 갑니다`);
     await town.shot('days-regular-219');
-    check(await town.text('.page [data-go]') === '단골인 곳: 연못단골 1일째›', `단골인 곳이 "${await town.text('.page [data-go]')}"`);
+    check(await town.text('.page [data-go]') === '단골 자리: 연못단골 1일째›', `단골인 곳이 "${await town.text('.page [data-go]')}"`);
     await town.press('.back');
     check(await town.evaluate('document.activeElement.dataset.place') === 'pond', '돌아가면 보던 자리가 아닙니다');
     await town.press('[data-place="pond"]');
     await town.press('.card [data-change]');
-    check(await town.text('.page h1') === '단골 고르기', '단골을 바꿀 수 없습니다');
+    check(await town.text('.page h1') === '단골 선택', '단골을 바꿀 수 없습니다');
     await openBot(town, 'r3');
     await town.press('.page [data-go]');
     check(await town.evaluate('document.activeElement.dataset.place') === 'pond', '단골인 곳으로 가지 않습니다');

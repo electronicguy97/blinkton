@@ -104,7 +104,7 @@ export default (test, openPage) => {
       await page.press('[data-tab="setup"]');
       if (n === 40) await page.until(`document.querySelector('[data-faces="quiet"]')`, '모이지 않습니다'); else await new Promise((done) => setTimeout(done, 300));
       const says = (await heads(page)).join();
-      check(says === { 0: '언어,봇,더 보기', 1: '언어,봇1,더 보기', 40: '언어,봇,14일 동안 기록이 없는 봇39,내보낸 봇1,더 보기' }[n], `봇 ${n}명일 때 ${says}`);
+      check(says === { 0: '언어,봇 목록,기타 설정', 1: '언어,봇 목록1,기타 설정', 40: '언어,봇 목록,최근 14일간 기록이 없는 봇39,내보낸 봇1,기타 설정' }[n], `봇 ${n}명일 때 ${says}`);
       check((await page.text('.page')).includes('아직 봇이 없습니다') === (n === 0), `봇 ${n}명일 때 글이 다릅니다`);
       await page.noSideScroll(`봇 ${n}명`);
       await page.close();

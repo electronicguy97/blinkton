@@ -101,10 +101,10 @@ export default (test, openPage) => {
     }
     await page.press('[data-tab="notes"]');
     await page.press('.speech [lang="ko"]');
-    check(await says() === '꾸미기' && await saved() === before, '바꾸었는데 한국어가 아니거나 저장 자료가 바뀌었습니다');
+    check(await says() === '설정' && await saved() === before, '바꾸었는데 한국어가 아니거나 저장 자료가 바뀌었습니다');
     check(await page.evaluate(`!document.querySelector('.speech') && document.querySelector('.page').contains(document.activeElement)`), '고른 뒤에도 띠가 남거나 초점이 사라집니다');
     await page.go('demo/index.html');
-    check(await says() === '꾸미기', '다시 열면 고른 언어가 아닙니다');
+    check(await says() === '설정', '다시 열면 고른 언어가 아닙니다');
     check(!await page.evaluate(`!!document.querySelector('.speech')`), '고른 뒤에도 띠가 다시 나옵니다');
     await page.press('[data-tab="setup"]');
     await page.press('.speech [lang="en"]');
@@ -193,5 +193,48 @@ export default (test, openPage) => {
     await page.press('.sign');
     await fits('team');
     return page;
+  });
+
+  test('한국어 조사, 나열, 팀 이름 중복 방지, 주민 수량 표현이 자연스럽다', () => {
+    const { ko } = WORDS;
+    const cases = [
+      [ko.crew('대장'), '대장 팀'],
+      [ko.crew('기획팀'), '기획팀'],
+      [ko.crew('개발 팀'), '개발 팀'],
+      [ko.crew('QA Team'), 'QA Team'],
+      [ko.crew('Boss'), 'Boss 팀'],
+      [ko.moved('별이', '대장 팀'), '별이, 대장 팀에 합류했습니다.'],
+      [ko.moved('Boss', 'Admin'), 'Boss, Admin에 합류했습니다.'],
+      [ko.moved('Rusty 🤖🔧', '🦊'), 'Rusty 🤖🔧, 🦊에 합류했습니다.'],
+      [ko.badge.wait(3), '답변을 기다리는 봇 3명'],
+      [ko.badge.note(2), '새 쪽지가 있는 봇 2명'],
+      [ko.below(4), '아래에 바쁜 봇 4명'],
+      [ko.belowWaits(1), '아래에 기다리는 봇 1명'],
+      [ko.newsWorked(3), '봇 3명이 일을 마쳤습니다.'],
+      [ko.newsKnocked(1), '봇 1명이 창문을 두드렸습니다.'],
+      [ko.newsBoth(3, 2), '봇 3명이 일을 마쳤고, 2명이 창문을 두드렸습니다.'],
+      [ko.flowerBack(ko.flowers.red), '빨간 튤립은 광장 화단에서 다시 꺼낼 수 있습니다.'],
+      [ko.flowerBack(ko.flowers.yellow), '해바라기는 광장 화단에서 다시 꺼낼 수 있습니다.'],
+      [ko.leftBy(ko.guests.hedgehog), '콕콕 고슴도치가 두고 갔습니다.'],
+      [ko.leftBy(ko.guests.deer), '노을 사슴이 두고 갔습니다.'],
+      [ko.putSub(ko.guests.bee), '내놓으면 붕실 호박벌이 다시 찾아옵니다.'],
+      [ko.putSub(ko.guests.rabbit), '내놓으면 풀썩 토끼가 다시 찾아옵니다.'],
+      [ko.newsBuilt(4, ko.lots.pond), '쪽지 4장을 치워 연못이 새로 생겼습니다.'],
+      [ko.newsBuilt(8, `${ko.lots.garden}, ${ko.lots.tree}`), '쪽지 8장을 치워 꽃밭과 그늘 벤치가 새로 생겼습니다.'],
+      [ko.newsBuilt(22, `${ko.lots.garden}, ${ko.lots.tree}, ${ko.lots.pond}`), '쪽지 22장을 치워 꽃밭, 그늘 벤치와 연못이 새로 생겼습니다.'],
+      [ko.newsGuest(ko.guests.hedgehog), '콕콕 고슴도치가 마을에 들렀습니다.'],
+      [ko.newsGuest(`${ko.guests.hedgehog}, ${ko.guests.deer}`), '콕콕 고슴도치와 노을 사슴이 마을에 들렀습니다.'],
+      [ko.newsGuest(`${ko.guests.deer}, ${ko.guests.hedgehog}`), '노을 사슴과 콕콕 고슴도치가 마을에 들렀습니다.'],
+      [ko.newsPlaced(ko.things.bat, ko.places.garden), '꽃밭에 초승달 조명을 놓았습니다.'],
+      [ko.newsPlaced(ko.things.hedgehog, ko.inFront('대장')), '대장 앞에 딸기 바늘꽂이를 놓았습니다.'],
+      [ko.opensNextNamed(ko.places.tree), '그늘 벤치는 다음 날부터 볼 수 있습니다.'],
+      [ko.opensNextNamed(ko.lanterns), '거리 등불은 다음 날부터 볼 수 있습니다.'],
+      [ko.postNext(1, ko.post[1]), '내일 역할 표지판이 생깁니다.'],
+      [ko.postNew('별이', ko.post[2]), '별이 · 방 소품이 생겼습니다'],
+      [ko.treeCame(0, ko.treeDid[1]), '오늘 어린나무가 되었습니다.'],
+      [ko.treeCame(1, ko.treeDid[1]), '어제 어린나무가 되었습니다.'],
+      [ko.treeCame(3, ko.treeDid[1]), '3일 전 어린나무가 되었습니다.'],
+    ];
+    for (const [got, want] of cases) check(got === want, `"${got}" !== "${want}"`);
   });
 };
